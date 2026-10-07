@@ -1251,6 +1251,24 @@ let state = {
   vendorSubGroups: {}
 };
 
+// Variabel status UI (filter, pencarian, mode edit, dsb.) dideklarasikan di sini,
+// SEBELUM listener onValue(dataRef,...) didaftarkan di bawah. Ini penting: kalau
+// Firebase sempat memanggil callback onValue secara sinkron/cepat (misalnya saat
+// datanya sudah ada di cache), fungsi render yang membaca variabel-variabel ini
+// akan error "Cannot access ... before initialization" jika deklarasinya masih
+// berada lebih bawah di file - menyebabkan load macet & tombol Simpan stuck.
+const PIE_COLORS = ["#B4923F","#8FA093","#C48273","#7C93A8","#9B7EA8","#B4544A","#A3A15A","#5F8575","#C9A66B","#6E7F9E"];
+let pieDrillCat = null;
+let vendorSearchTerm = '';
+let vendorCategoryFilterVal = 'semua';
+let vendorStatusFilterVal = 'semua';
+let vendorSortVal = 'default';
+let collapsedSubgroups = new Set(); // key = "kategori||namaSubKelompok"
+const PAYMENT_STATUS_LABELS = {belum:'Belum Bayar', dp:'DP / Sebagian', lunas:'Lunas'};
+let editingTaskId = null;
+let guestActiveFilter = 'semua';
+let guestSearchTerm = '';
+
 let isInitialLoad = true;
 let firebaseReady = false; // true setelah data pertama kali selesai dimuat dari Firebase
 let saveTimer = null;
@@ -1595,7 +1613,6 @@ function categorySpent(cat){
 }
 
 /* ---------------- Payment tracker ---------------- */
-const PAYMENT_STATUS_LABELS = {belum:'Belum Bayar', dp:'DP / Sebagian', lunas:'Lunas'};
 
 function vendorPaid(v){
   return (v.payments||[]).reduce((s,p)=> s + (Number(p.amount)||0), 0);
@@ -1631,8 +1648,6 @@ function totalOutstandingAll(){
   return getAllChosenVendors().reduce((s,{v})=> s+vendorRemaining(v), 0);
 }
 
-const PIE_COLORS = ["#B4923F","#8FA093","#C48273","#7C93A8","#9B7EA8","#B4544A","#A3A15A","#5F8575","#C9A66B","#6E7F9E"];
-let pieDrillCat = null;
 
 function categorySubBreakdown(cat){
   const list = state.vendors[cat] || [];
@@ -1847,11 +1862,6 @@ window.addEventListener('resize', ()=>{
   resizeGrowTimer = setTimeout(autoGrowAll, 150);
 });
 
-let vendorSearchTerm = '';
-let vendorCategoryFilterVal = 'semua';
-let vendorStatusFilterVal = 'semua';
-let vendorSortVal = 'default';
-let collapsedSubgroups = new Set(); // key = "kategori||namaSubKelompok"
 
 function sortVendorList(list){
   const arr = [...list];
@@ -2515,7 +2525,6 @@ addTaskBtn.addEventListener('click', ()=>{
   scheduleSave(); renderChecklist(); renderDashboard();
 });
 
-let editingTaskId = null;
 
 function renderChecklist(){
   const done = state.checklist.filter(t=>t.done).length;
@@ -2602,8 +2611,6 @@ function renderChecklist(){
 
 /* ================= Daftar Tamu (Guest List) ================= */
 
-let guestActiveFilter = 'semua';
-let guestSearchTerm = '';
 let editingGuestId = null;
 
 function renderGuestStats(){
