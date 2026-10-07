@@ -862,8 +862,9 @@
     document.body.appendChild(box);
     function show(msg){
       box.style.display = 'block';
-      box.textContent = '⚠️ ERROR TERTANGKAP:\n\n' + msg;
+      box.textContent += (box.textContent ? '\n\n--------------------\n\n' : '⚠️ ERROR TERTANGKAP:\n\n') + msg;
     }
+    window.__diagShowError = show;
     window.addEventListener('error', function(e){
       show((e.message||'(no message)') + '\nFile: ' + (e.filename||'-') + '\nBaris: ' + (e.lineno||'-') + ':' + (e.colno||'-') + '\n\nStack:\n' + (e.error && e.error.stack ? e.error.stack : '(tidak ada stack)'));
     });
@@ -1467,7 +1468,21 @@ onValue(dataRef, (snapshot) => {
   isInitialLoad = false;
   markFirebaseReady();
   if(duplicateIdsFixed) saveToFirebase();
+}, (err)=>{
+  // Error di level koneksi/izin Firebase (mis. permission_denied) TIDAK memicu
+  // window.onerror biasa, makanya ditangkap manual di sini supaya tetap terlihat.
+  if(window.__diagShowError) window.__diagShowError('Gagal membaca data dari Firebase (dataRef):\n' + (err && err.message ? err.message : err) + '\nKode: ' + (err && err.code ? err.code : '-'));
 });
+
+// Jaring pengaman tambahan: kalau setelah 6 detik data masih belum selesai
+// dimuat (firebaseReady masih false) TANPA ada error yang tertangkap sama
+// sekali, kemungkinan besar koneksi ke Firebase memang tidak pernah nyambung
+// (diblokir jaringan/ekstensi, DNS, dsb) - bukan ditolak, tapi tidak respon.
+setTimeout(function(){
+  if(!firebaseReady && window.__diagShowError){
+    window.__diagShowError('Data belum selesai dimuat setelah 6 detik, dan tidak ada error yang tertangkap.\n\nKemungkinan koneksi ke server Firebase diblokir (oleh jaringan, ekstensi/ad-blocker browser, mode privasi, atau DNS) sehingga permintaan datanya menggantung tanpa respons sama sekali.');
+  }
+}, 6000);
 
 function markFirebaseReady(){
   if(firebaseReady) return;
@@ -1483,12 +1498,16 @@ onValue(connectedInfoRef, (snap)=>{
     onDisconnect(myPresenceRef).remove();
     set(myPresenceRef, { name: myName, view: currentViewName, joinedAt: Date.now() });
   }
+}, (err)=>{
+  if(window.__diagShowError) window.__diagShowError('Gagal membaca .info/connected:\n' + (err && err.message ? err.message : err));
 });
 
 onValue(presenceRootRef, (snap)=>{
   onlineSessions = snap.val() || {};
   renderPresenceBar();
   renderPresenceWarning();
+}, (err)=>{
+  if(window.__diagShowError) window.__diagShowError('Gagal membaca wedding_planner_presence:\n' + (err && err.message ? err.message : err));
 });
 
 function updateMyPresenceView(viewName){
