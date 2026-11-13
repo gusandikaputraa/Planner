@@ -589,7 +589,7 @@
   .contact-add-btn:hover{color:var(--ink);border-color:var(--ink);}
   .stars{display:flex;gap:2px;font-size:16px;cursor:pointer;color:var(--line);}
   .stars span.on{color:var(--gold);}
-  .vcard-foot{display:flex;justify-content:space-between;align-items:center;margin-top:2px;}
+  .vcard-foot{display:flex;justify-content:space-between;align-items:center;margin-top:2px;gap:6px;flex-wrap:wrap;}
   .status-pill{
     font-size:11px;font-weight:600;padding:4px 10px;border-radius:12px;border:none;
     cursor:pointer;font-family:'Inter',sans-serif;
@@ -845,6 +845,37 @@
   @media(max-width:520px){
     .mrow2{grid-template-columns:1fr;}
   }
+
+  /* ---------- salin vendor antar kategori ---------- */
+  .copy-card-btn{
+    background:none;border:1px solid var(--line);color:var(--ink-soft);font-size:11px;font-weight:600;
+    padding:4px 10px;border-radius:12px;cursor:pointer;font-family:'Inter',sans-serif;
+  }
+  .copy-card-btn:hover{color:var(--ink);border-color:var(--ink);}
+  .copy-modal-card{max-width:520px;}
+  .copy-list{max-height:46vh;overflow-y:auto;border:1px solid var(--line);border-radius:12px;background:var(--paper);margin-top:8px;}
+  .copy-sub{border-bottom:1px solid var(--line);}
+  .copy-sub:last-child{border-bottom:none;}
+  .copy-check{display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;}
+  .copy-check input{width:16px;height:16px;accent-color:var(--ink);flex-shrink:0;cursor:pointer;}
+  .copy-sub-head{padding:9px 12px;background:var(--sage-soft);font-weight:700;font-size:12px;letter-spacing:0.6px;text-transform:uppercase;color:var(--ink-soft);}
+  .copy-row{padding:8px 12px 8px 30px;border-top:1px dashed var(--line);}
+  .copy-vname{flex:1;min-width:0;font-weight:500;color:var(--ink);overflow-wrap:anywhere;}
+  .copy-meta{font-size:11px;color:var(--ink-soft);white-space:nowrap;}
+  .copy-exists{font-size:10px;font-weight:700;background:var(--gold-soft);color:#8C6E1F;padding:2px 8px;border-radius:10px;white-space:nowrap;}
+  .copy-count{font-size:11px;font-weight:600;color:var(--ink-soft);margin-left:auto;text-transform:none;letter-spacing:0;}
+  .copy-all{font-weight:600;}
+  .copy-empty{padding:18px;text-align:center;font-size:12.5px;color:var(--ink-soft);}
+  .copy-single{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font-size:13px;}
+  .copy-note,.copy-hint{font-size:11.5px;color:var(--ink-soft);font-style:italic;line-height:1.5;}
+  .add-btn:disabled{opacity:0.45;cursor:not-allowed;}
+  .copy-toast{
+    position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);
+    background:var(--ink);color:#fff;padding:10px 18px;border-radius:20px;font-size:13px;
+    box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;
+    z-index:400;max-width:90vw;text-align:center;
+  }
+  .copy-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 </style>
 </head>
 <body>
@@ -1212,6 +1243,36 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="copyModalOverlay">
+  <div class="modal-card copy-modal-card">
+    <button class="modal-close" id="copyModalClose">✕</button>
+    <p class="modal-title" id="cpTitle">Salin Vendor</p>
+    <p class="modal-sub" id="cpSub"></p>
+    <div class="modal-body">
+      <div class="mfield" id="cpSourceField">
+        <label>Salin dari kategori</label>
+        <select id="cpSource"></select>
+      </div>
+      <div class="mfield" id="cpTargetField" style="display:none;">
+        <label>Salin ke kategori</label>
+        <select id="cpTarget"></select>
+      </div>
+      <div id="cpListWrap">
+        <label class="copy-check copy-all"><input type="checkbox" id="cpAll"><span>Pilih semua</span><span class="copy-count" id="cpSelCount"></span></label>
+        <div class="copy-list" id="cpList"></div>
+        <div class="copy-hint" id="cpDupHint" style="display:none;margin-top:8px;">Vendor bertanda “sudah ada” (nama sama di kategori tujuan) dilewati oleh “Pilih semua”. Centang manual kalau tetap ingin disalin.</div>
+      </div>
+      <div class="copy-single" id="cpSingle" style="display:none;"></div>
+      <label class="copy-check" id="cpBrosurRow" style="display:none;"><input type="checkbox" id="cpBrosur"><span id="cpBrosurLabel"></span></label>
+      <div class="copy-note">Hasilnya salinan baru yang terpisah dari vendor asli. Status kembali ke “Pertimbangan”, sedangkan tanda “Pilih” dan riwayat pembayaran tidak ikut disalin supaya budget tidak terhitung ganda.</div>
+    </div>
+    <div class="modal-footer">
+      <button class="add-btn ghost" id="copyModalCancel">Batal</button>
+      <button class="add-btn" id="copyModalSubmit">✓ Salin</button>
+    </div>
+  </div>
+</div>
+
 <div id="syncIndicator" class="sync-status">Menyimpan...</div>
 <footer>Data tersimpan otomatis di Cloud Firebase.</footer>
 
@@ -1426,7 +1487,7 @@ onValue(dataRef, (snapshot) => {
       if(!state.vendorSubGroups[cat]) state.vendorSubGroups[cat] = [];
       state.vendors[cat].forEach(v=>{
         if(v.subGroup === undefined) v.subGroup = '';
-        if(!v.packages) v.packages = [{id:uid(), name:'Paket 1', price:0, qty:1, includes:'', chosen:true, brosur:null}];
+        if(!v.packages) v.packages = [{id:uid(), name:'1', price:0, qty:1, includes:'', chosen:true, brosur:null}];
         if(!v.payments) v.payments = [];
         v.packages.forEach(p=>{
           if(p.brosur === undefined) p.brosur = null;
@@ -1968,6 +2029,7 @@ function renderVendors(){
       <div class="cat-head">
         <h3>${escapeHtml(cat)} <span class="count">${fullList.length}</span></h3>
         <div class="cat-head-actions">
+          <button class="cat-hide-btn" data-cat-action="copyfrom" data-cat="${escapeAttr(cat)}" type="button">📋 Salin dari…</button>
           <button class="cat-hide-btn" data-cat-action="rename" data-cat="${escapeAttr(cat)}" type="button">✎ Ganti Nama</button>
           <button class="cat-hide-btn" data-cat-action="hide" data-cat="${escapeAttr(cat)}" type="button">🙈 Sembunyikan</button>
           <button class="add-btn" data-cat="${escapeAttr(cat)}">+ Vendor</button>
@@ -2167,6 +2229,7 @@ function renderVendorCard(cat, v){
       <select class="status-pill status-${v.status||'pertimbangan'}" data-field="status">
         ${Object.entries(STATUS_LABELS).map(([k,l])=>`<option value="${k}" ${v.status===k?'selected':''}>${l}</option>`).join('')}
       </select>
+      <button class="copy-card-btn" data-action="copyto" type="button" title="Salin vendor ini ke kategori lain">📋 Salin ke…</button>
       <button class="choose-btn ${v.chosen?'is-chosen':''}" data-action="choose">${v.chosen ? '✓ Dipilih' : 'Pilih'}</button>
     </div>
   `;
@@ -2210,7 +2273,7 @@ function renderVendorCard(cat, v){
     scheduleSave(); renderVendors(); renderDashboard();
   });
   el.querySelector('[data-action="addpkg"]').addEventListener('click', ()=>{
-    v.packages.push({id:uid(), name:'Paket '+(v.packages.length+1), price:0, qty:1, includes:'', chosen: v.packages.length===0, brosur:null});
+    v.packages.push({id:uid(), name:String(v.packages.length+1), price:0, qty:1, includes:'', chosen: v.packages.length===0, brosur:null});
     scheduleSave(); renderVendors(); renderDashboard();
   });
   el.querySelector('[data-action="addcontact"]').addEventListener('click', ()=> openContactLinkModal(cat, v));
@@ -2221,6 +2284,8 @@ function renderVendorCard(cat, v){
       scheduleSave(); renderVendors();
     });
   });
+
+  el.querySelector('[data-action="copyto"]').addEventListener('click', ()=> openCopyModal({mode:'to', cat, vendor:v}));
 
   bindPkgEvents(el, v);
   return el;
@@ -2375,6 +2440,229 @@ function openBrosurViewer(src, name){
 document.getElementById('brosurViewClose').addEventListener('click', ()=>document.getElementById('brosurViewOverlay').classList.remove('show'));
 document.getElementById('brosurViewOverlay').addEventListener('click', e=>{ if(e.target.id==='brosurViewOverlay') document.getElementById('brosurViewOverlay').classList.remove('show'); });
 
+/* ---- Salin vendor antar kategori (satu vendor, satu sub-kelompok, atau semua) ---- */
+let copyCtx = null;        // {mode:'from'|'to', targetCat, sourceCat, vendor, items:[{v, sec, dup}]}
+let lastCopySource = null;
+let lastCopyTarget = null;
+
+function normVendorName(s){ return (s||'').trim().toLowerCase(); }
+function categoryHasVendorNamed(cat, name){
+  const n = normVendorName(name);
+  if(!n) return false;
+  return (state.vendors[cat]||[]).some(x => normVendorName(x.name) === n);
+}
+function countBrosur(v){ return (v.packages||[]).filter(p=>p.brosur).length; }
+
+// Buat salinan mandiri: semua ID baru; status/pilih/pembayaran di-reset
+function cloneVendorForCopy(v, withBrosur){
+  const pkgs = (v.packages||[]).map((p,i)=>({
+    id: uid(), name: p.name || String(i+1), price: p.price || 0, qty: p.qty || 1,
+    includes: p.includes || '', chosen: !!p.chosen,
+    brosur: withBrosur ? (p.brosur || null) : null
+  }));
+  if(!pkgs.length) pkgs.push({id:uid(), name:'1', price:0, qty:1, includes:'', chosen:true, brosur:null});
+  return {
+    id: uid(),
+    name: v.name || '',
+    contactLinks: (v.contactLinks||[]).map(l=>Object.assign({}, l, {id: uid()})),
+    notes: v.notes || '',
+    rating: v.rating || 0,
+    status: 'pertimbangan',
+    chosen: false,
+    payments: [],
+    subGroup: v.subGroup || '',
+    packages: pkgs
+  };
+}
+
+function copyCategoryOptions(exclude, selected){
+  const hiddenCats = state.hiddenCategories || [];
+  return Object.keys(state.vendors).filter(c=>c!==exclude).map(c=>{
+    const n = (state.vendors[c]||[]).length;
+    const hid = hiddenCats.includes(c) ? ' · disembunyikan' : '';
+    return `<option value="${escapeAttr(c)}" ${c===selected?'selected':''}>${escapeHtml(c)} (${n})${hid}</option>`;
+  }).join('');
+}
+
+function openCopyModal(opts){
+  const others = Object.keys(state.vendors).filter(c=>c!==opts.cat);
+  if(!others.length){ alert('Belum ada kategori lain untuk disalin.'); return; }
+  const $ = id => document.getElementById(id);
+  $('cpBrosur').checked = false;
+  if(opts.mode === 'from'){
+    copyCtx = {mode:'from', targetCat: opts.cat, sourceCat: null, vendor: null, items: []};
+    const def = (lastCopySource && others.includes(lastCopySource))
+      ? lastCopySource
+      : (others.find(c=>(state.vendors[c]||[]).length>0) || others[0]);
+    $('cpSource').innerHTML = copyCategoryOptions(opts.cat, def);
+    $('cpTitle').textContent = 'Salin Vendor ke ' + opts.cat;
+    $('cpSub').textContent = 'Centang satu vendor, satu sub-kelompok, atau semuanya.';
+    $('cpSourceField').style.display = '';
+    $('cpTargetField').style.display = 'none';
+    $('cpListWrap').style.display = '';
+    $('cpSingle').style.display = 'none';
+    renderCopyList();
+  } else {
+    copyCtx = {mode:'to', targetCat: null, sourceCat: opts.cat, vendor: opts.vendor, items: []};
+    const def = (lastCopyTarget && others.includes(lastCopyTarget)) ? lastCopyTarget : others[0];
+    $('cpTarget').innerHTML = copyCategoryOptions(opts.cat, def);
+    $('cpTitle').textContent = 'Salin Vendor ke Kategori Lain';
+    $('cpSub').textContent = 'Vendor akan disalin beserta sub-kelompoknya.';
+    $('cpSourceField').style.display = 'none';
+    $('cpTargetField').style.display = '';
+    $('cpListWrap').style.display = 'none';
+    const v = opts.vendor;
+    $('cpSingle').innerHTML = `<b>${escapeHtml(v.name || '(tanpa nama)')}</b> <span class="copy-meta">· ${(v.packages||[]).length} paket${v.subGroup ? ' · ' + escapeHtml(v.subGroup) : ''}</span>`;
+    $('cpSingle').style.display = '';
+    syncCopyUI();
+  }
+  $('copyModalOverlay').classList.add('show');
+}
+
+function closeCopyModal(){
+  document.getElementById('copyModalOverlay').classList.remove('show');
+  copyCtx = null;
+}
+
+function renderCopyList(){
+  if(!copyCtx || copyCtx.mode !== 'from') return;
+  const src = document.getElementById('cpSource').value;
+  copyCtx.sourceCat = src;
+  lastCopySource = src;
+  const target = copyCtx.targetCat;
+  const list = state.vendors[src] || [];
+
+  const order = [];
+  const seen = new Set();
+  ((state.vendorSubGroups && state.vendorSubGroups[src]) || []).forEach(g=>{ if(!seen.has(g)){ order.push(g); seen.add(g); } });
+  list.forEach(v=>{ if(v.subGroup && !seen.has(v.subGroup)){ order.push(v.subGroup); seen.add(v.subGroup); } });
+  const sections = [];
+  const ungrouped = list.filter(v=>!v.subGroup);
+  if(ungrouped.length) sections.push({name:'', vendors: ungrouped});
+  order.forEach(g=>{
+    const vs = list.filter(v=>v.subGroup===g);
+    if(vs.length) sections.push({name:g, vendors: vs});
+  });
+
+  copyCtx.items = [];
+  let html = '';
+  sections.forEach((sec, si)=>{
+    html += `<div class="copy-sub">
+      <label class="copy-check copy-sub-head"><input type="checkbox" class="cp-sec" data-sec="${si}"><span>${sec.name ? escapeHtml(sec.name) : 'Belum Dikelompokkan'}</span><span class="copy-count">${sec.vendors.length}</span></label>`;
+    sec.vendors.forEach(v=>{
+      const idx = copyCtx.items.length;
+      const dup = categoryHasVendorNamed(target, v.name);
+      copyCtx.items.push({v, sec: si, dup});
+      const pr = vendorPrice(v);
+      html += `<label class="copy-check copy-row"><input type="checkbox" class="cp-item" data-idx="${idx}" data-sec="${si}"><span class="copy-vname">${escapeHtml(v.name || '(tanpa nama)')}</span><span class="copy-meta">${(v.packages||[]).length} paket${pr>0 ? ' · ' + formatRp(pr) : ''}</span>${dup ? '<span class="copy-exists">sudah ada</span>' : ''}</label>`;
+    });
+    html += `</div>`;
+  });
+  document.getElementById('cpList').innerHTML = html || '<div class="copy-empty">Kategori ini belum punya vendor.</div>';
+  document.getElementById('cpDupHint').style.display = copyCtx.items.some(i=>i.dup) ? '' : 'none';
+  syncCopyUI();
+}
+
+function getCopySelection(){
+  if(!copyCtx) return [];
+  if(copyCtx.mode === 'to') return [copyCtx.vendor];
+  return Array.from(document.querySelectorAll('#cpList .cp-item'))
+    .filter(c=>c.checked).map(c=>copyCtx.items[Number(c.dataset.idx)].v);
+}
+
+function syncCopyUI(){
+  if(!copyCtx) return;
+  const $ = id => document.getElementById(id);
+  if(copyCtx.mode === 'from'){
+    const cbs = Array.from(document.querySelectorAll('#cpList .cp-item'));
+    const setTri = (box, group)=>{
+      const sel = group.filter(c=>!copyCtx.items[Number(c.dataset.idx)].dup);
+      const n = sel.length, c = sel.filter(x=>x.checked).length;
+      box.disabled = n === 0;
+      box.checked = n > 0 && c === n;
+      box.indeterminate = c > 0 && c < n;
+    };
+    document.querySelectorAll('#cpList .cp-sec').forEach(box=> setTri(box, cbs.filter(c=>c.dataset.sec===box.dataset.sec)));
+    setTri($('cpAll'), cbs);
+  }
+  const chosen = getCopySelection();
+  const n = chosen.length;
+  $('cpSelCount').textContent = (copyCtx.mode === 'from' && n) ? n + ' dipilih' : '';
+  const k = chosen.reduce((sum,v)=> sum + countBrosur(v), 0);
+  $('cpBrosurRow').style.display = k > 0 ? '' : 'none';
+  $('cpBrosurLabel').textContent = 'Ikut salin brosur (' + k + ' file) — ukuran data bertambah';
+  $('copyModalSubmit').textContent = copyCtx.mode === 'from' ? '✓ Salin ' + n + ' vendor' : '✓ Salin Vendor';
+  $('copyModalSubmit').disabled = n === 0;
+}
+
+function showCopyToast(msg){
+  let t = document.getElementById('copyToast');
+  if(!t){
+    t = document.createElement('div');
+    t.id = 'copyToast';
+    t.className = 'copy-toast';
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._hideTimer);
+  t._hideTimer = setTimeout(()=> t.classList.remove('show'), 3800);
+}
+
+function submitCopy(){
+  if(!copyCtx) return;
+  const vendors = getCopySelection();
+  if(!vendors.length) return;
+  let target;
+  if(copyCtx.mode === 'from'){
+    target = copyCtx.targetCat;
+  } else {
+    target = document.getElementById('cpTarget').value;
+    lastCopyTarget = target;
+    if(categoryHasVendorNamed(target, vendors[0].name)){
+      if(!confirm('Vendor bernama "' + (vendors[0].name||'') + '" sudah ada di ' + target + '. Tetap salin?')) return;
+    }
+  }
+  if(!target || !(target in state.vendors)){ alert('Kategori tujuan tidak ditemukan.'); return; }
+  if(!Array.isArray(state.vendors[target])) state.vendors[target] = [];
+  if(!state.vendorSubGroups) state.vendorSubGroups = {};
+  if(!state.vendorSubGroups[target]) state.vendorSubGroups[target] = [];
+  const withBrosur = document.getElementById('cpBrosur').checked;
+  vendors.forEach(v=>{
+    const nv = cloneVendorForCopy(v, withBrosur);
+    state.vendors[target].push(nv);
+    if(nv.subGroup && !state.vendorSubGroups[target].includes(nv.subGroup)) state.vendorSubGroups[target].push(nv.subGroup);
+  });
+  const hiddenNote = (state.hiddenCategories||[]).includes(target) ? ' (kategori sedang disembunyikan)' : '';
+  scheduleSave();
+  closeCopyModal();
+  renderVendors(); renderDashboard();
+  showCopyToast('✓ ' + vendors.length + ' vendor disalin ke ' + target + hiddenNote);
+}
+
+document.getElementById('cpSource').addEventListener('change', renderCopyList);
+document.getElementById('cpAll').addEventListener('change', e=>{
+  document.querySelectorAll('#cpList .cp-item').forEach(cb=>{
+    const it = copyCtx && copyCtx.items[Number(cb.dataset.idx)];
+    cb.checked = e.target.checked ? ((it && it.dup) ? cb.checked : true) : false;
+  });
+  syncCopyUI();
+});
+document.getElementById('cpList').addEventListener('change', e=>{
+  const t = e.target;
+  if(t.classList.contains('cp-sec')){
+    document.querySelectorAll('#cpList .cp-item[data-sec="' + t.dataset.sec + '"]').forEach(cb=>{
+      const it = copyCtx && copyCtx.items[Number(cb.dataset.idx)];
+      cb.checked = t.checked ? ((it && it.dup) ? cb.checked : true) : false;
+    });
+  }
+  syncCopyUI();
+});
+document.getElementById('copyModalClose').addEventListener('click', closeCopyModal);
+document.getElementById('copyModalCancel').addEventListener('click', closeCopyModal);
+document.getElementById('copyModalOverlay').addEventListener('click', e=>{ if(e.target.id==='copyModalOverlay') closeCopyModal(); });
+document.getElementById('copyModalSubmit').addEventListener('click', submitCopy);
+
 /* ---- Kontak vendor sebagai link (WA, IG, GDrive, Website, Lainnya) ---- */
 const CONTACT_TYPES = {
   wa: {label:'WhatsApp', icon:'💬'},
@@ -2494,6 +2782,11 @@ function escapeHtml(s){ return (s||'').replace(/[&<>]/g, c=>({'&':'&amp;','<':'&
 function escapeAttr(s){ return escapeHtml(s).replace(/"/g,'&quot;'); }
 
 document.getElementById('vendorCategories').addEventListener('click', e=>{
+  const copyFromBtn = e.target.closest('button[data-cat-action="copyfrom"]');
+  if(copyFromBtn){
+    openCopyModal({mode:'from', cat: copyFromBtn.dataset.cat});
+    return;
+  }
   const renameBtn = e.target.closest('button[data-cat-action="rename"]');
   if(renameBtn){
     renameCategory(renameBtn.dataset.cat);
@@ -2512,7 +2805,7 @@ document.getElementById('vendorCategories').addEventListener('click', e=>{
   const cat = addBtn.dataset.cat;
   if(!state.vendors[cat]) return;
   state.vendors[cat].push({id:uid(), name:'', contactLinks:[], notes:'', rating:0, status:'pertimbangan', chosen:false, payments:[], subGroup:'',
-    packages:[{id:uid(), name:'Paket 1', price:0, qty:1, includes:'', chosen:true, brosur:null}]});
+    packages:[{id:uid(), name:'1', price:0, qty:1, includes:'', chosen:true, brosur:null}]});
   scheduleSave(); renderVendors();
 });
 
