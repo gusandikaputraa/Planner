@@ -876,6 +876,28 @@
     z-index:400;max-width:90vw;text-align:center;
   }
   .copy-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  /* ---------- catat pengeluaran dari gambar ---------- */
+  .receipt-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 18px;}
+  .receipt-bar-hint{font-size:12px;color:var(--ink-soft);}
+  .receipt-link{background:none;border:none;color:var(--ink-soft);font-size:12px;text-decoration:underline;cursor:pointer;margin-top:12px;padding:0;font-family:'Inter',sans-serif;display:block;}
+  .rc-loading{text-align:center;padding:26px 0;color:var(--ink-soft);font-size:13px;}
+  .rc-spinner{width:30px;height:30px;border:3px solid var(--line);border-top-color:var(--gold);border-radius:50%;margin:0 auto 12px;animation:rcspin .8s linear infinite;}
+  @keyframes rcspin{to{transform:rotate(360deg);}}
+  .rc-preview{text-align:center;margin-bottom:12px;}
+  .rc-preview img{max-width:100%;max-height:170px;border-radius:10px;border:1px solid var(--line);}
+  .rc-info{font-size:12.5px;color:var(--ink-soft);margin-bottom:10px;line-height:1.5;}
+  .rc-conf{font-weight:700;}
+  .rc-conf-tinggi{color:#4F7A5E;}
+  .rc-conf-sedang{color:#8C6E1F;}
+  .rc-conf-rendah{color:var(--danger);}
+  .rc-warn{background:var(--gold-soft);color:#8C6E1F;border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.5;margin-bottom:12px;}
+  .rc-error{background:#F7E6E3;color:var(--danger);border-radius:10px;padding:12px;font-size:13px;line-height:1.5;margin-top:12px;}
+  .rc-error p{margin:0 0 10px;}
+  .rc-error-actions{display:flex;gap:8px;flex-wrap:wrap;}
+  .expense-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px dashed var(--line);font-size:13px;}
+  .expense-desc{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink);}
+  .expense-right{display:flex;align-items:center;gap:8px;flex-shrink:0;}
 </style>
 </head>
 <body>
@@ -1006,6 +1028,10 @@
   <section class="view" id="view-payments">
     <p class="section-title">Pembayaran Vendor</p>
     <p class="section-sub">Tracking pembayaran untuk semua vendor yang sudah ditandai "Dipilih", dikelompokkan per kategori.</p>
+    <div class="receipt-bar">
+      <button class="add-btn" id="receiptOpenBtn" type="button">📷 Catat dari Gambar</button>
+      <span class="receipt-bar-hint">Foto nota atau screenshot bukti transfer, lalu dibaca otomatis.</span>
+    </div>
     <div class="grid-cards" style="margin-bottom:22px;">
       <div class="card">
         <div class="label">Vendor Dipilih</div>
@@ -1026,6 +1052,15 @@
       </div>
     </div>
     <div id="paymentsList"></div>
+    <div class="payment-card" id="expensesSection" style="margin-top:26px;">
+      <div class="payment-card-top">
+        <div class="payment-vendor-name">Pengeluaran Lain</div>
+        <b id="expensesTotal">Rp 0</b>
+      </div>
+      <p class="section-sub" style="margin:4px 0 10px;">Biaya di luar vendor (perlengkapan, transport, dll). Ikut dihitung di Ringkasan.</p>
+      <div id="expensesList"></div>
+      <button class="add-btn ghost small" id="expenseAddBtn" type="button" style="margin-top:10px;">+ Tambah Pengeluaran</button>
+    </div>
   </section>
 
   <section class="view" id="view-checklist">
@@ -1273,6 +1308,71 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="receiptModalOverlay">
+  <div class="modal-card copy-modal-card">
+    <button class="modal-close" id="receiptModalClose">✕</button>
+    <div style="text-align:center;"><span class="modal-badge">📷 CATAT DARI GAMBAR</span></div>
+    <p class="modal-title" id="rcTitle">Catat dari Gambar</p>
+    <p class="modal-sub" id="rcSub"></p>
+    <div class="modal-body">
+      <div id="rcStepSetup" style="display:none;">
+        <div class="mfield">
+          <label>Alamat Worker <span class="req">*</span></label>
+          <input type="url" id="rcCfgUrl" placeholder="https://nama.akun.workers.dev" autocomplete="off">
+        </div>
+        <div class="mfield">
+          <label>Kode akses <span class="req">*</span></label>
+          <input type="password" id="rcCfgToken" placeholder="sama dengan ACCESS_TOKEN di Worker" autocomplete="off">
+        </div>
+        <div class="copy-note">Disimpan hanya di perangkat ini dan tidak ikut tersimpan ke Firebase. Isi sekali di tiap perangkat.</div>
+      </div>
+      <div id="rcStepPick" style="display:none;">
+        <button class="add-btn" id="rcPickBtn" type="button" style="width:100%;">🖼 Pilih / Foto Gambar</button>
+        <div class="copy-note" style="margin-top:12px;">Gambar dikirim ke Google Gemini (paket gratis) untuk dibaca, dan tidak disimpan di aplikasi. Pada paket gratis, data dapat dipakai Google untuk meningkatkan produknya, jadi sebaiknya potong dulu bagian yang memuat nomor rekening lengkap.</div>
+        <button class="receipt-link" id="rcOpenSetup" type="button">⚙ Pengaturan koneksi AI</button>
+      </div>
+      <div id="rcStepLoading" class="rc-loading" style="display:none;">
+        <div class="rc-spinner"></div>
+        <p>Membaca gambar…</p>
+      </div>
+      <div id="rcStepForm" style="display:none;">
+        <div class="rc-preview" id="rcPreviewWrap"><img id="rcPreview" alt="Pratinjau gambar"></div>
+        <div class="rc-info" id="rcInfo"></div>
+        <div class="rc-warn" id="rcWarn" style="display:none;"></div>
+        <div class="mfield">
+          <label>Catat ke</label>
+          <select id="rcTarget"></select>
+        </div>
+        <div class="mfield">
+          <label>Jumlah <span class="req">*</span></label>
+          <input type="text" inputmode="numeric" id="rcAmount" placeholder="Rp 0">
+        </div>
+        <div class="mfield">
+          <label>Tanggal</label>
+          <input type="date" id="rcDate">
+        </div>
+        <div class="mfield">
+          <label>Catatan</label>
+          <input type="text" id="rcNote" placeholder="mis. DP katering">
+        </div>
+      </div>
+      <div class="rc-error" id="rcError" style="display:none;">
+        <p id="rcErrorText"></p>
+        <div class="rc-error-actions">
+          <button class="add-btn ghost small" id="rcErrRetry" type="button">Coba Lagi</button>
+          <button class="add-btn ghost small" id="rcErrManual" type="button">Isi Manual</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="add-btn ghost" id="rcBtnCancel" type="button">Batal</button>
+      <button class="add-btn ghost" id="rcBtnAgain" type="button" style="display:none;">← Gambar lain</button>
+      <button class="add-btn" id="rcBtnPrimary" type="button" style="display:none;">✓ Simpan</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="rcFile" accept="image/*" style="display:none;">
+
 <div id="syncIndicator" class="sync-status">Menyimpan...</div>
 <footer>Data tersimpan otomatis di Cloud Firebase.</footer>
 
@@ -1334,7 +1434,8 @@ let state = {
   guests: [],
   guestGroups: [],
   hiddenCategories: [],
-  vendorSubGroups: {}
+  vendorSubGroups: {},
+  expenses: []
 };
 
 // Variabel status UI (filter, pencarian, mode edit, dsb.) dideklarasikan di sini,
@@ -1465,6 +1566,7 @@ onValue(dataRef, (snapshot) => {
     if(!state.guestGroups || !state.guestGroups.length) state.guestGroups = [...DEFAULT_GUEST_GROUPS];
     if(!state.hiddenCategories) state.hiddenCategories = [];
     if(!state.vendorSubGroups) state.vendorSubGroups = {};
+    if(!Array.isArray(state.expenses)) state.expenses = [];
 
     // Perbaiki ID vendor yang mungkin kembar (peninggalan bug drag-reorder sebelumnya).
     // Kalau dua vendor ternyata berbagi ID yang sama, yang kedua diberi ID baru yang unik
@@ -1782,6 +1884,7 @@ function renderCategoryPie(){
     ? categorySubBreakdown(pieDrillCat)
     : Object.keys(state.vendors)
         .map(cat=>({cat, value: categorySpent(cat)}))
+        .concat([{cat: otherExpLabel(), value: otherExpensesTotal()}])
         .filter(e=>e.value > 0)
         .sort((a,b)=> b.value - a.value);
 
@@ -1846,6 +1949,7 @@ function renderCategoryPie(){
   if(!isDrill){
     wrap.querySelectorAll('[data-cat]').forEach(el=>{
       el.addEventListener('click', ()=>{
+        if(el.dataset.cat === otherExpLabel()){ window.switchView('payments'); return; }
         pieDrillCat = el.dataset.cat;
         renderCategoryPie();
       });
@@ -1905,6 +2009,7 @@ function renderDashboard(){
   document.getElementById('dbBudget').textContent = formatRp(state.totalBudget);
   let totalSpent = 0;
   Object.keys(state.vendors).forEach(cat=>{ totalSpent += categorySpent(cat); });
+  totalSpent += otherExpensesTotal();
   document.getElementById('dbSpent').textContent = formatRp(totalSpent);
   const remaining = (state.totalBudget||0) - totalSpent;
   const remEl = document.getElementById('dbRemaining');
@@ -1916,7 +2021,7 @@ function renderDashboard(){
   const total = state.checklist.length;
   document.getElementById('dbChecklist').textContent = `${done} / ${total}`;
   document.getElementById('dbChecklistBar').style.width = total ? (done/total*100)+'%' : '0%';
-  document.getElementById('dbPaid').textContent = formatRp(totalPaidAll());
+  document.getElementById('dbPaid').textContent = formatRp(totalPaidAll() + otherExpensesTotal());
   document.getElementById('dbOutstanding').textContent = formatRp(totalOutstandingAll());
 
   const barsEl = document.getElementById('categoryBars');
@@ -1933,6 +2038,17 @@ function renderDashboard(){
     `;
     barsEl.appendChild(row);
   });
+  const otherTotal = otherExpensesTotal();
+  if(otherTotal > 0){
+    const pctO = state.totalBudget ? Math.min(100, (otherTotal/state.totalBudget)*100) : 0;
+    const rowO = document.createElement('div');
+    rowO.className = 'bar-row';
+    rowO.innerHTML = `
+      <div class="top"><span class="cat">${otherExpLabel()}</span><span class="amt">${formatRp(otherTotal)}</span></div>
+      <div class="progress-track"><div class="progress-fill" style="width:${pctO}%"></div></div>
+    `;
+    barsEl.appendChild(rowO);
+  }
   if(!barsEl.innerHTML){
     barsEl.innerHTML = '<p class="section-sub">Belum ada vendor yang dipilih atau ditandai deal.</p>';
   }
@@ -2663,6 +2779,283 @@ document.getElementById('copyModalCancel').addEventListener('click', closeCopyMo
 document.getElementById('copyModalOverlay').addEventListener('click', e=>{ if(e.target.id==='copyModalOverlay') closeCopyModal(); });
 document.getElementById('copyModalSubmit').addEventListener('click', submitCopy);
 
+/* ---- Catat dari gambar (Gemini lewat Cloudflare Worker) + Pengeluaran Lain ---- */
+function otherExpLabel(){ return 'Pengeluaran Lain'; }
+function otherExpensesTotal(){
+  return (state.expenses||[]).reduce((s,e)=> s + (Number(e.amount)||0), 0);
+}
+function localISODate(){
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+}
+
+function renderExpenses(){
+  const list = document.getElementById('expensesList');
+  if(!list) return;
+  const items = (state.expenses||[]).slice().sort((a,b)=> new Date(b.date||0) - new Date(a.date||0));
+  document.getElementById('expensesTotal').textContent = formatRp(otherExpensesTotal());
+  list.innerHTML = items.length ? items.map(e=>`
+    <div class="expense-row" data-expense="${escapeAttr(String(e.id))}">
+      <span class="expense-desc">${e.date ? new Date(e.date).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'}) : 'Tanpa tanggal'}${e.note ? ' · ' + escapeHtml(e.note) : ''}</span>
+      <span class="expense-right">
+        <b>${formatRp(e.amount)}</b>
+        <button class="icon-btn danger" data-action="del-expense" title="Hapus" type="button">🗑</button>
+      </span>
+    </div>`).join('') : '<p class="section-sub" style="margin:0;">Belum ada pengeluaran lain.</p>';
+  list.querySelectorAll('[data-action="del-expense"]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const id = btn.closest('[data-expense]').dataset.expense;
+      if(confirm('Hapus pengeluaran ini?')){
+        state.expenses = (state.expenses||[]).filter(e=>String(e.id)!==id);
+        scheduleSave(); renderPayments(); renderDashboard();
+      }
+    });
+  });
+}
+
+const RC_CFG_KEY = 'wp_receipt_cfg';
+let rcMemCfg = null;      // cadangan jika localStorage diblokir
+let rcStep = 'pick';
+let rcMode = 'scan';      // 'scan' = dari gambar, 'manual' = isi sendiri
+let rcRun = 0;            // penanda proses; naik setiap modal dibuka/ditutup supaya hasil lama diabaikan
+let rcAbort = null;
+let rcLastFile = null;
+
+function rcGetCfg(){
+  try{
+    const c = JSON.parse(localStorage.getItem(RC_CFG_KEY) || 'null');
+    if(c && c.url && c.token) return c;
+  }catch(e){}
+  return rcMemCfg;
+}
+function rcSetCfg(cfg){
+  rcMemCfg = cfg;
+  try{ localStorage.setItem(RC_CFG_KEY, JSON.stringify(cfg)); }catch(e){}
+}
+
+function rcShow(step){
+  rcStep = step;
+  const $ = id => document.getElementById(id);
+  [['Setup','setup'],['Pick','pick'],['Loading','loading'],['Form','form']].forEach(([n,k])=>{
+    $('rcStep'+n).style.display = (k === step) ? '' : 'none';
+  });
+  $('rcError').style.display = 'none';
+  const titles = {setup:'Pengaturan Koneksi AI', pick:'Catat dari Gambar', loading:'Membaca Gambar', form: rcMode==='manual' ? 'Tambah Pengeluaran' : 'Periksa Hasil Bacaan'};
+  const subs = {
+    setup:'Isi alamat Worker dan kode akses (lihat petunjuk pemasangan).',
+    pick:'Pilih foto nota atau screenshot bukti transfer.',
+    loading:'Mohon tunggu sebentar.',
+    form: rcMode==='manual' ? 'Catat biaya di luar vendor atau pembayaran vendor.' : 'Cek angka di bawah, ubah jika perlu, lalu simpan.'
+  };
+  $('rcTitle').textContent = titles[step];
+  $('rcSub').textContent = subs[step];
+  $('rcBtnPrimary').style.display = (step==='setup' || step==='form') ? '' : 'none';
+  $('rcBtnPrimary').textContent = step==='setup' ? 'Simpan & Lanjut' : '✓ Simpan';
+  $('rcBtnAgain').style.display = step==='form' ? '' : 'none';
+  $('rcBtnAgain').textContent = rcMode==='manual' ? '📷 Dari gambar' : '← Gambar lain';
+}
+
+function rcShowError(msg, canRetry){
+  document.getElementById('rcErrorText').textContent = msg;
+  document.getElementById('rcErrRetry').style.display = (canRetry && rcLastFile) ? '' : 'none';
+  document.getElementById('rcError').style.display = '';
+}
+
+function rcMatchVendor(name){
+  const n = normVendorName(name);
+  if(!n) return null;
+  const hit = getAllChosenVendors().find(({v})=> normVendorName(v.name) === n);
+  return hit ? hit.v : null;
+}
+
+function rcBuildTargets(selected){
+  const sel = document.getElementById('rcTarget');
+  const byCat = {};
+  getAllChosenVendors().forEach(({cat,v})=>{ (byCat[cat] = byCat[cat] || []).push(v); });
+  let html = `<option value="other">${otherExpLabel()} (bukan vendor)</option>`;
+  Object.keys(byCat).forEach(cat=>{
+    html += `<optgroup label="${escapeAttr(cat)}">` +
+      byCat[cat].map(v=>`<option value="v:${escapeAttr(v.id)}">${escapeHtml(v.name || 'Vendor tanpa nama')}</option>`).join('') +
+      `</optgroup>`;
+  });
+  sel.innerHTML = html;
+  sel.value = Array.from(sel.options).some(o=>o.value === selected) ? selected : 'other';
+}
+
+function rcPrepareForm(ai, preview){
+  const $ = id => document.getElementById(id);
+  const match = ai ? rcMatchVendor(ai.vendor_cocok) : null;
+  rcBuildTargets(match ? 'v:' + match.id : 'other');
+  const jumlah = ai && ai.jumlah ? Number(ai.jumlah) : 0;
+  $('rcAmount').dataset.raw = jumlah ? String(jumlah) : '';
+  $('rcAmount').value = jumlah ? formatRupiahInput(jumlah) : '';
+  $('rcDate').value = (ai && ai.tanggal) || localISODate();
+  $('rcNote').value = ai
+    ? (match ? (ai.keterangan || '') : [ai.keterangan, ai.penerima].filter(Boolean).join(' · '))
+    : '';
+  if(preview){
+    $('rcPreview').src = preview;
+    $('rcPreviewWrap').style.display = '';
+  } else {
+    $('rcPreview').removeAttribute('src');
+    $('rcPreviewWrap').style.display = 'none';
+  }
+  const info = $('rcInfo'), warn = $('rcWarn');
+  if(ai){
+    const labels = {nota_struk:'Nota/struk', bukti_transfer:'Bukti transfer', invoice:'Invoice', lainnya:'Dokumen'};
+    const conf = {tinggi:'yakin tinggi', sedang:'yakin sedang', rendah:'yakin rendah'};
+    const key = conf[ai.keyakinan] ? ai.keyakinan : 'rendah';
+    info.innerHTML = `Terbaca: <b>${escapeHtml(labels[ai.jenis] || 'Dokumen')}</b>${ai.penerima ? ' · ' + escapeHtml(ai.penerima) : ''} · <span class="rc-conf rc-conf-${key}">${conf[key]}</span>`;
+    info.style.display = '';
+    const msgs = [];
+    if(!jumlah) msgs.push('Nominal tidak terbaca, isi manual.');
+    if(key !== 'tinggi') msgs.push('Periksa kembali angka dan tanggal sebelum menyimpan.');
+    if(ai.catatan_baca) msgs.push(escapeHtml(ai.catatan_baca));
+    if(msgs.length){ warn.innerHTML = msgs.join(' '); warn.style.display = ''; } else { warn.style.display = 'none'; }
+  } else {
+    info.style.display = 'none';
+    warn.style.display = 'none';
+  }
+}
+
+function openReceiptModal(mode){
+  rcMode = mode || 'scan';
+  rcRun++;
+  rcLastFile = null;
+  document.getElementById('receiptModalOverlay').classList.add('show');
+  if(rcMode === 'manual'){ rcPrepareForm(null); rcShow('form'); return; }
+  if(rcGetCfg()){ rcShow('pick'); }
+  else { document.getElementById('rcCfgUrl').value = ''; document.getElementById('rcCfgToken').value = ''; rcShow('setup'); }
+}
+
+function closeReceiptModal(){
+  rcRun++;
+  if(rcAbort){ try{ rcAbort.abort(); }catch(e){} rcAbort = null; }
+  document.getElementById('receiptModalOverlay').classList.remove('show');
+  document.getElementById('rcPreview').removeAttribute('src');
+  rcLastFile = null;
+}
+
+async function rcHandleFile(file){
+  if(!file) return;
+  if(!file.type || !file.type.startsWith('image/')){ rcShow('pick'); rcShowError('File harus berupa gambar.', false); return; }
+  const cfg = rcGetCfg();
+  if(!cfg){ rcShow('setup'); return; }
+  rcLastFile = file;
+  const run = ++rcRun;
+  rcShow('loading');
+  try{
+    const dataUrl = await compressImage(file, 1600, 0.85);
+    if(run !== rcRun) return;
+    const names = Array.from(new Set(getAllChosenVendors().map(({v})=>(v.name||'').trim()).filter(Boolean)));
+    rcAbort = new AbortController();
+    const timer = setTimeout(()=>{ try{ rcAbort.abort(); }catch(e){} }, 45000);
+    let res;
+    try{
+      res = await fetch(cfg.url, {
+        method: 'POST',
+        headers: {'Content-Type':'application/json', 'X-Access-Token': cfg.token},
+        body: JSON.stringify({image: dataUrl.split(',')[1], mime: 'image/jpeg', vendors: names}),
+        signal: rcAbort.signal
+      });
+    } finally { clearTimeout(timer); }
+    let payload = null;
+    try{ payload = await res.json(); }catch(e){}
+    if(run !== rcRun) return;
+    if(!res.ok || !payload || !payload.ok){
+      let msg = (payload && payload.error) || ('Gagal menghubungi Worker (HTTP ' + res.status + ').');
+      if(res.status === 401) msg = 'Kode akses salah. Periksa di "Pengaturan koneksi AI".';
+      throw new Error(msg);
+    }
+    rcPrepareForm(payload.data, dataUrl);
+    rcShow('form');
+  }catch(err){
+    if(run !== rcRun) return;
+    let msg = err && err.message ? err.message : 'Gagal membaca gambar.';
+    if(err && err.name === 'AbortError') msg = 'Waktu habis saat membaca gambar. Coba lagi.';
+    else if(err && err.name === 'TypeError') msg = 'Tidak bisa terhubung ke Worker. Periksa alamat Worker dan koneksi internet.';
+    rcShow('pick');
+    rcShowError(msg, true);
+  }
+}
+
+function rcFindDuplicate(target, amount, date){
+  const list = target === 'other'
+    ? (state.expenses||[])
+    : ((findVendorById(target.slice(2)) || {}).payments || []);
+  return list.some(p=> Number(p.amount) === amount && (p.date||'') === (date||''));
+}
+
+function rcSave(){
+  const $ = id => document.getElementById(id);
+  const amount = Number($('rcAmount').dataset.raw || $('rcAmount').value.replace(/\D/g,'')) || 0;
+  if(amount <= 0){ alert('Jumlah wajib diisi.'); return; }
+  const date = $('rcDate').value;
+  const note = $('rcNote').value.trim();
+  const target = $('rcTarget').value;
+  if(rcFindDuplicate(target, amount, date) && !confirm('Sudah ada catatan dengan jumlah dan tanggal yang sama. Tetap simpan?')) return;
+  let label;
+  if(target === 'other'){
+    if(!Array.isArray(state.expenses)) state.expenses = [];
+    state.expenses.push({id: uid(), amount, date, note});
+    label = otherExpLabel();
+  } else {
+    const v = findVendorById(target.slice(2));
+    if(!v){ alert('Vendor tidak ditemukan.'); return; }
+    if(!v.payments) v.payments = [];
+    v.payments.push({id: uid(), amount, date, note});
+    label = v.name || 'vendor';
+  }
+  scheduleSave();
+  closeReceiptModal();
+  renderPayments();
+  renderDashboard();
+  showCopyToast('✓ ' + formatRp(amount) + ' dicatat ke ' + label);
+}
+
+function rcSaveConfig(){
+  const url = document.getElementById('rcCfgUrl').value.trim();
+  const token = document.getElementById('rcCfgToken').value.trim();
+  if(!/^https?:\/\/\S+$/i.test(url)){ alert('Alamat Worker harus diawali https://'); return; }
+  if(!token){ alert('Kode akses wajib diisi.'); return; }
+  rcSetCfg({url, token});
+  rcShow('pick');
+}
+
+document.getElementById('receiptOpenBtn').addEventListener('click', ()=> openReceiptModal('scan'));
+document.getElementById('expenseAddBtn').addEventListener('click', ()=> openReceiptModal('manual'));
+document.getElementById('receiptModalClose').addEventListener('click', closeReceiptModal);
+document.getElementById('rcBtnCancel').addEventListener('click', closeReceiptModal);
+document.getElementById('receiptModalOverlay').addEventListener('click', e=>{ if(e.target.id === 'receiptModalOverlay') closeReceiptModal(); });
+document.getElementById('rcPickBtn').addEventListener('click', ()=> document.getElementById('rcFile').click());
+document.getElementById('rcFile').addEventListener('change', e=>{
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  rcHandleFile(f);
+});
+document.getElementById('rcOpenSetup').addEventListener('click', ()=>{
+  const cfg = rcGetCfg();
+  document.getElementById('rcCfgUrl').value = cfg ? cfg.url : '';
+  document.getElementById('rcCfgToken').value = cfg ? cfg.token : '';
+  rcShow('setup');
+});
+document.getElementById('rcBtnAgain').addEventListener('click', ()=>{
+  rcRun++;
+  if(rcMode === 'manual' && !rcGetCfg()){ rcShow('setup'); return; }
+  rcShow('pick');
+});
+document.getElementById('rcBtnPrimary').addEventListener('click', ()=>{
+  if(rcStep === 'setup') rcSaveConfig();
+  else if(rcStep === 'form') rcSave();
+});
+document.getElementById('rcErrRetry').addEventListener('click', ()=>{ if(rcLastFile) rcHandleFile(rcLastFile); });
+document.getElementById('rcErrManual').addEventListener('click', ()=>{ rcMode = 'manual'; rcPrepareForm(null); rcShow('form'); });
+document.getElementById('rcAmount').addEventListener('input', e=>{
+  const digits = e.target.value.replace(/\D/g,'');
+  e.target.dataset.raw = digits;
+  e.target.value = digits ? formatRupiahInput(Number(digits)) : '';
+});
+
 /* ---- Kontak vendor sebagai link (WA, IG, GDrive, Website, Lainnya) ---- */
 const CONTACT_TYPES = {
   wa: {label:'WhatsApp', icon:'💬'},
@@ -3165,6 +3558,7 @@ document.getElementById('addGroupBtn').addEventListener('click', ()=>{
 
 /* ---------------- Payments tab rendering ---------------- */
 function renderPayments(){
+  renderExpenses();
   const wrap = document.getElementById('paymentsList');
   const chosen = getAllChosenVendors();
 
