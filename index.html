@@ -1067,6 +1067,22 @@
         <div class="progress-track"><div class="progress-fill" id="pmProgressBar" style="width:0%"></div></div>
       </div>
     </div>
+    <div class="grid-cards" style="margin-bottom:22px;">
+      <div class="card">
+        <div class="label">Total Vendor</div>
+        <div class="value" id="pmVendorEstimate">Rp 0</div>
+        <div class="sub" id="pmVendorEstimateSub"></div>
+      </div>
+      <div class="card">
+        <div class="label">Total Pengeluaran Lain</div>
+        <div class="value" id="pmOtherTotal">Rp 0</div>
+      </div>
+      <div class="card">
+        <div class="label">Total Biaya Keseluruhan</div>
+        <div class="value gold" id="pmGrandTotal">Rp 0</div>
+        <div class="sub">Sama dengan Estimasi Terpakai di Ringkasan</div>
+      </div>
+    </div>
     <div id="paymentsList"></div>
     <div class="payment-card" id="expensesSection" style="margin-top:26px;">
       <div class="payment-card-top">
@@ -1894,6 +1910,11 @@ function findVendorById(id){
   }
   return null;
 }
+function totalVendorEstimate(){
+  let t = 0;
+  Object.keys(state.vendors).forEach(cat=>{ t += categorySpent(cat); });
+  return t;
+}
 function totalPaidAll(){
   return getAllChosenVendors().reduce((s,{v})=> s+vendorPaid(v), 0);
 }
@@ -2054,9 +2075,7 @@ function goToVendorSubgroup(cat, subGroupLabel){
 
 function renderDashboard(){
   document.getElementById('dbBudget').textContent = formatRp(state.totalBudget);
-  let totalSpent = 0;
-  Object.keys(state.vendors).forEach(cat=>{ totalSpent += categorySpent(cat); });
-  totalSpent += otherExpensesTotal();
+  const totalSpent = totalVendorEstimate() + otherExpensesTotal();
   document.getElementById('dbSpent').textContent = formatRp(totalSpent);
   const remaining = (state.totalBudget||0) - totalSpent;
   const remEl = document.getElementById('dbRemaining');
@@ -3793,6 +3812,14 @@ function renderPayments(){
   document.getElementById('pmTotalPaid').textContent = formatRp(totalPaid);
   document.getElementById('pmTotalOutstanding').textContent = formatRp(totalOutstanding);
   document.getElementById('pmProgressBar').style.width = (totalHarga>0 ? Math.min(100,(totalPaid/totalHarga)*100) : 0) + '%';
+  const vendorEst = totalVendorEstimate();
+  const otherTot = otherExpensesTotal();
+  document.getElementById('pmVendorEstimate').textContent = formatRp(vendorEst);
+  document.getElementById('pmVendorEstimateSub').textContent = vendorEst !== totalHarga
+    ? 'Termasuk ' + formatRp(vendorEst - totalHarga) + ' dari vendor berstatus Deal yang belum ditandai Dipilih'
+    : '';
+  document.getElementById('pmOtherTotal').textContent = formatRp(otherTot);
+  document.getElementById('pmGrandTotal').textContent = formatRp(vendorEst + otherTot);
 
   if(chosen.length === 0){
     wrap.innerHTML = '<p class="section-sub">Belum ada vendor yang ditandai "Dipilih". Pilih vendor dulu di tab Vendor untuk mulai mencatat pembayaran.</p>';
