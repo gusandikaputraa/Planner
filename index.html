@@ -898,6 +898,17 @@
   .expense-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px dashed var(--line);font-size:13px;}
   .expense-desc{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink);}
   .expense-right{display:flex;align-items:center;gap:8px;flex-shrink:0;}
+
+  /* ---------- tarik & tempel gambar ---------- */
+  .rc-drop{border:2px dashed var(--line);border-radius:14px;padding:22px 16px;text-align:center;background:var(--paper);transition:border-color .15s,background .15s;}
+  .rc-drop-icon{font-size:26px;margin-bottom:6px;}
+  .rc-drop-text{font-size:12.5px;color:var(--ink-soft);margin-bottom:12px;line-height:1.5;}
+  body.rc-drag-active .rc-drop{border-color:var(--gold);background:var(--gold-soft);}
+  body.rc-drag-active #view-payments.active{outline:2px dashed var(--gold);outline-offset:-6px;}
+  @media (hover:none){
+    .rc-drop{border-style:solid;padding:16px;}
+    .rc-drop-text{display:none;}
+  }
 </style>
 </head>
 <body>
@@ -1030,7 +1041,7 @@
     <p class="section-sub">Tracking pembayaran untuk semua vendor yang sudah ditandai "Dipilih", dikelompokkan per kategori.</p>
     <div class="receipt-bar">
       <button class="add-btn" id="receiptOpenBtn" type="button">📷 Catat dari Gambar</button>
-      <span class="receipt-bar-hint">Foto nota atau screenshot bukti transfer, lalu dibaca otomatis.</span>
+      <span class="receipt-bar-hint">Foto nota atau screenshot bukti transfer, lalu dibaca otomatis. Bisa juga tempel (Ctrl+V) atau tarik gambar ke halaman ini.</span>
     </div>
     <div class="grid-cards" style="margin-bottom:22px;">
       <div class="card">
@@ -1327,7 +1338,11 @@
         <div class="copy-note">Disimpan hanya di perangkat ini dan tidak ikut tersimpan ke Firebase. Isi sekali di tiap perangkat.</div>
       </div>
       <div id="rcStepPick" style="display:none;">
-        <button class="add-btn" id="rcPickBtn" type="button" style="width:100%;">🖼 Pilih / Foto Gambar</button>
+        <div class="rc-drop" id="rcDropZone">
+          <div class="rc-drop-icon">🖼</div>
+          <div class="rc-drop-text">Tarik gambar ke sini, atau tekan <b id="rcPasteKey">Ctrl+V</b> untuk menempel gambar dari clipboard.</div>
+          <button class="add-btn" id="rcPickBtn" type="button">Pilih / Foto Gambar</button>
+        </div>
         <div class="copy-note" style="margin-top:12px;">Gambar dikirim ke Google Gemini (paket gratis) untuk dibaca, dan tidak disimpan di aplikasi. Pada paket gratis, data dapat dipakai Google untuk meningkatkan produknya, jadi sebaiknya potong dulu bagian yang memuat nomor rekening lengkap.</div>
         <button class="receipt-link" id="rcOpenSetup" type="button">⚙ Pengaturan koneksi AI</button>
       </div>
@@ -2843,7 +2858,7 @@ function rcShow(step){
   const titles = {setup:'Pengaturan Koneksi AI', pick:'Catat dari Gambar', loading:'Membaca Gambar', form: rcMode==='manual' ? 'Tambah Pengeluaran' : 'Periksa Hasil Bacaan'};
   const subs = {
     setup:'Isi alamat Worker dan kode akses (lihat petunjuk pemasangan).',
-    pick:'Pilih foto nota atau screenshot bukti transfer.',
+    pick:'Pilih, tarik, atau tempel gambar nota / bukti transfer.',
     loading:'Mohon tunggu sebentar.',
     form: rcMode==='manual' ? 'Catat biaya di luar vendor atau pembayaran vendor.' : 'Cek angka di bawah, ubah jika perlu, lalu simpan.'
   };
@@ -2922,6 +2937,7 @@ function openReceiptModal(mode){
   rcMode = mode || 'scan';
   rcRun++;
   rcLastFile = null;
+  rcPendingFile = null;
   document.getElementById('receiptModalOverlay').classList.add('show');
   if(rcMode === 'manual'){ rcPrepareForm(null); rcShow('form'); return; }
   if(rcGetCfg()){ rcShow('pick'); }
@@ -2934,6 +2950,7 @@ function closeReceiptModal(){
   document.getElementById('receiptModalOverlay').classList.remove('show');
   document.getElementById('rcPreview').removeAttribute('src');
   rcLastFile = null;
+  rcPendingFile = null;
 }
 
 async function rcHandleFile(file){
@@ -3019,6 +3036,13 @@ function rcSaveConfig(){
   if(!/^https?:\/\/\S+$/i.test(url)){ alert('Alamat Worker harus diawali https://'); return; }
   if(!token){ alert('Kode akses wajib diisi.'); return; }
   rcSetCfg({url, token});
+  if(rcPendingFile){
+    // gambar yang sudah ditempel/ditarik sebelum koneksi diatur langsung diproses
+    const f = rcPendingFile;
+    rcPendingFile = null;
+    rcHandleFile(f);
+    return;
+  }
   rcShow('pick');
 }
 
@@ -3054,6 +3078,90 @@ document.getElementById('rcAmount').addEventListener('input', e=>{
   const digits = e.target.value.replace(/\D/g,'');
   e.target.dataset.raw = digits;
   e.target.value = digits ? formatRupiahInput(Number(digits)) : '';
+});
+
+/* ---- Tempel (Ctrl+V) dan tarik-lepas gambar untuk Catat dari Gambar ---- */
+let rcPendingFile = null;   // gambar yang menunggu koneksi AI selesai diatur
+let rcDragDepth = 0;
+
+try{
+  document.getElementById('rcPasteKey').textContent =
+    /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '') ? 'Cmd+V' : 'Ctrl+V';
+}catch(e){}
+
+function rcDtHasFiles(dt){
+  return !!(dt && dt.types && Array.from(dt.types).includes('Files'));
+}
+function rcFilesFromDt(dt){
+  const out = [];
+  if(!dt) return out;
+  if(dt.files && dt.files.length){
+    Array.from(dt.files).forEach(f=> out.push(f));
+  } else if(dt.items){
+    Array.from(dt.items).forEach(it=>{
+      if(it.kind === 'file'){ const f = it.getAsFile(); if(f) out.push(f); }
+    });
+  }
+  return out;
+}
+function rcOtherModalOpen(){
+  return Array.from(document.querySelectorAll('.modal-overlay.show')).some(m=> m.id !== 'receiptModalOverlay');
+}
+// Gambar hanya diterima di langkah "pilih gambar", atau saat tab Pembayaran aktif tanpa popup lain.
+function rcCanAcceptImage(){
+  if(document.getElementById('receiptModalOverlay').classList.contains('show')) return rcStep === 'pick';
+  if(rcOtherModalOpen()) return false;
+  const pv = document.getElementById('view-payments');
+  return !!(pv && pv.classList.contains('active'));
+}
+function rcReceiveImage(files, fromDrop){
+  const img = files.find(f=> f.type && f.type.startsWith('image/'));
+  const wasOpen = document.getElementById('receiptModalOverlay').classList.contains('show');
+  if(!img){
+    if(fromDrop && files.length){
+      if(!wasOpen) openReceiptModal('scan');
+      if(rcStep === 'pick') rcShowError('File harus berupa gambar (JPG, PNG, atau screenshot).', false);
+    }
+    return;
+  }
+  if(!wasOpen) openReceiptModal('scan');
+  if(!rcGetCfg()){ rcPendingFile = img; return; }   // popup berada di langkah pengaturan koneksi
+  rcHandleFile(img);
+}
+
+document.addEventListener('paste', e=>{
+  const files = rcFilesFromDt(e.clipboardData);
+  if(!files.some(f=> f.type && f.type.startsWith('image/'))) return;
+  const t = e.target;
+  const editable = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''));
+  if(editable && e.clipboardData.getData && e.clipboardData.getData('text/plain')) return;   // tempel teks biasa tidak diganggu
+  if(!rcCanAcceptImage()) return;
+  e.preventDefault();
+  rcReceiveImage(files, false);
+});
+
+document.addEventListener('dragenter', e=>{
+  if(!rcDtHasFiles(e.dataTransfer)) return;
+  rcDragDepth++;
+  if(rcCanAcceptImage()) document.body.classList.add('rc-drag-active');
+});
+document.addEventListener('dragleave', e=>{
+  if(!rcDtHasFiles(e.dataTransfer)) return;
+  rcDragDepth = Math.max(0, rcDragDepth - 1);
+  if(rcDragDepth === 0) document.body.classList.remove('rc-drag-active');
+});
+document.addEventListener('dragover', e=>{
+  if(!rcDtHasFiles(e.dataTransfer)) return;
+  e.preventDefault();   // mencegah browser berpindah halaman ke file yang dijatuhkan
+  try{ e.dataTransfer.dropEffect = rcCanAcceptImage() ? 'copy' : 'none'; }catch(err){}
+});
+document.addEventListener('drop', e=>{
+  if(!rcDtHasFiles(e.dataTransfer)) return;
+  e.preventDefault();
+  rcDragDepth = 0;
+  document.body.classList.remove('rc-drag-active');
+  if(!rcCanAcceptImage()) return;
+  rcReceiveImage(rcFilesFromDt(e.dataTransfer), true);
 });
 
 /* ---- Kontak vendor sebagai link (WA, IG, GDrive, Website, Lainnya) ---- */
