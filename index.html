@@ -924,11 +924,15 @@
       + 'padding:14px;white-space:pre-wrap;word-break:break-word;max-height:70vh;overflow:auto;'
       + 'box-shadow:0 4px 12px rgba(0,0,0,0.4);';
     document.body.appendChild(box);
+    var count = 0;
     function show(msg){
+      count++;
       box.style.display = 'block';
       box.textContent += (box.textContent ? '\n\n--------------------\n\n' : '⚠️ ERROR TERTANGKAP:\n\n') + msg;
     }
     window.__diagShowError = show;
+    window.__diagCount = function(){ return count; };
+    window.__diagClear = function(){ count = 0; box.textContent = ''; box.style.display = 'none'; };
     window.addEventListener('error', function(e){
       show((e.message||'(no message)') + '\nFile: ' + (e.filename||'-') + '\nBaris: ' + (e.lineno||'-') + ':' + (e.colno||'-') + '\n\nStack:\n' + (e.error && e.error.stack ? e.error.stack : '(tidak ada stack)'));
     });
@@ -1658,6 +1662,7 @@ onValue(dataRef, (snapshot) => {
 // (diblokir jaringan/ekstensi, DNS, dsb) - bukan ditolak, tapi tidak respon.
 setTimeout(function(){
   if(!firebaseReady && window.__diagShowError){
+    window.__loadWarnShown = true;
     window.__diagShowError('Data belum selesai dimuat setelah 6 detik, dan tidak ada error yang tertangkap.\n\nKemungkinan koneksi ke server Firebase diblokir (oleh jaringan, ekstensi/ad-blocker browser, mode privasi, atau DNS) sehingga permintaan datanya menggantung tanpa respons sama sekali.');
   }
 }, 6000);
@@ -1665,6 +1670,12 @@ setTimeout(function(){
 function markFirebaseReady(){
   if(firebaseReady) return;
   firebaseReady = true;
+  // Banner "data belum selesai dimuat" hanya peringatan sementara: hilangkan saat data akhirnya masuk,
+  // kecuali ada pesan error lain yang masih perlu terlihat.
+  if(window.__loadWarnShown && window.__diagCount && window.__diagCount() === 1 && window.__diagClear){
+    window.__diagClear();
+  }
+  window.__loadWarnShown = false;
   const btn = document.getElementById('manualSaveBtn');
   if(btn){ btn.disabled = false; btn.textContent = '💾 SIMPAN'; }
 }
