@@ -798,6 +798,12 @@
   .payment-history-row b{color:var(--ink);font-weight:600;}
   .payment-cat-heading{font-family:'Fraunces',serif;font-size:15px;font-weight:500;margin:22px 0 10px;color:var(--ink-soft);}
   .payment-cat-heading:first-child{margin-top:0;}
+  .payment-card-top{cursor:pointer;}
+  .pm-chev{display:inline-block;font-size:13px;color:var(--ink-soft);margin-right:8px;transition:transform .15s;}
+  .pm-min-sum{display:none;font-family:'Inter',sans-serif;font-size:12px;font-weight:500;color:var(--ink-soft);margin-left:8px;}
+  .payment-card.pm-min .pm-chev{transform:rotate(-90deg);}
+  .payment-card.pm-min .pm-min-sum{display:inline;}
+  .payment-card.pm-min > :not(.payment-card-top){display:none;}
   .modal-card{
     background:var(--card);border-radius:18px;max-width:480px;width:100%;
     padding:28px 26px 22px;box-shadow:var(--shadow);position:relative;
@@ -1096,6 +1102,8 @@
         <option value="default">Urutan Default</option>
         <option value="sisa-desc">Sisa Terbesar</option>
         <option value="sisa-asc">Sisa Terkecil</option>
+        <option value="terbayar-desc">Terbayar Terbesar</option>
+        <option value="terbayar-asc">Terbayar Terkecil</option>
         <option value="harga-desc">Harga Termahal</option>
         <option value="name-asc">Nama A-Z</option>
       </select>
@@ -1265,6 +1273,14 @@
       <div class="mfield">
         <label>Catatan</label>
         <input type="text" id="pNote" placeholder="mis. DP, Termin 2, Pelunasan H-7">
+      </div>
+      <div class="mfield" id="pReceiptWrap" style="display:none;">
+        <label>Gambar nota</label>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <img id="pReceiptThumb" class="brosur-thumb" alt="Bukti pembayaran" style="display:none;">
+          <button class="add-btn ghost small" id="pReceiptChange" type="button">Lampirkan Gambar</button>
+          <button class="add-btn ghost small" id="pReceiptRemove" type="button" style="display:none;">Hapus Gambar</button>
+        </div>
       </div>
     </div>
     <div class="modal-footer">
@@ -1537,6 +1553,7 @@ let pmSearchTerm = '';
 let pmCategoryFilterVal = 'semua';
 let pmStatusFilterVal = 'semua';
 let pmSortVal = 'default';
+let pmCollapsedVendors = new Set();   // id vendor yang kartunya sedang dilipat
 let collapsedSubgroups = new Set(); // key = "kategori||namaSubKelompok"
 const PAYMENT_STATUS_LABELS = {belum:'Belum Bayar', dp:'DP / Sebagian', lunas:'Lunas'};
 let editingTaskId = null;
@@ -3889,7 +3906,8 @@ function renderPayments(){
     if(pmCategoryFilterVal !== 'semua' && pmCategoryFilterVal !== cat) return;
     const catVendors = pmSortVendors(byCat[cat].filter(v=>pmVendorMatches(v, cat, pmTerm)));
     if(!catVendors.length) return;
-    html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 10px;"><p class="payment-cat-heading" style="margin:0;">${escapeHtml(cat)}</p><button class="cat-hide-btn" data-pm-hide="${escapeAttr(cat)}" type="button">🙈 Sembunyikan</button></div>`;
+    const allMin = catVendors.every(v=>pmCollapsedVendors.has(v.id));
+    html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 10px;"><p class="payment-cat-heading" style="margin:0;">${escapeHtml(cat)}</p><div style="display:flex;gap:8px;"><button class="cat-hide-btn" data-pm-collapse-cat="${escapeAttr(cat)}" type="button">${allMin ? '▸ Buka Semua' : '▾ Lipat Semua'}</button><button class="cat-hide-btn" data-pm-hide="${escapeAttr(cat)}" type="button">🙈 Sembunyikan</button></div></div>`;
     catVendors.forEach(v=>{
       shownVendors++;
       const total = vendorPrice(v);
@@ -3899,9 +3917,9 @@ function renderPayments(){
       const status = vendorPaymentStatus(v);
       const payments = (v.payments||[]).slice().sort((a,b)=> new Date(b.date||0) - new Date(a.date||0));
       html += `
-        <div class="payment-card" data-vendor="${v.id}">
+        <div class="payment-card${pmCollapsedVendors.has(v.id) ? ' pm-min' : ''}" data-vendor="${v.id}">
           <div class="payment-card-top">
-            <div class="payment-vendor-name">${escapeHtml(v.name || 'Vendor tanpa nama')}</div>
+            <div class="payment-vendor-name"><span class="pm-chev">▾</span>${escapeHtml(v.name || 'Vendor tanpa nama')}<span class="pm-min-sum">· Sisa ${formatRp(remaining)}</span></div>
             <span class="payment-status-pill payment-status-${status}">${PAYMENT_STATUS_LABELS[status]}</span>
           </div>
           <div class="progress-track"><div class="progress-fill ${remaining>0 && status!=='belum' ? '' : ''}" style="width:${pct}%"></div></div>
@@ -3919,6 +3937,7 @@ function renderPayments(){
                 <span style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                   ${p.receipt ? `<img src="${p.receipt}" class="brosur-thumb" data-action="view-receipt" alt="Bukti pembayaran">` : `<button class="icon-btn" data-action="attach-receipt" title="Lampirkan gambar nota" type="button">📎</button>`}
                   <b>${formatRp(p.amount)}</b>
+                  <button class="icon-btn" data-action="edit-payment" title="Ubah (jumlah, tanggal, catatan, paket)" type="button">✎</button>
                   <button class="icon-btn danger" data-action="del-payment" title="Hapus" type="button">🗑</button>
                 </span>
               </div>
@@ -3965,6 +3984,11 @@ function renderPayments(){
       });
     });
   });
+  wrap.querySelectorAll('[data-action="edit-payment"]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      openPaymentModal(btn.closest('.payment-card').dataset.vendor, btn.closest('[data-payment]').dataset.payment);
+    });
+  });
   wrap.querySelectorAll('[data-action="del-payment"]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const card = btn.closest('.payment-card');
@@ -4008,6 +4032,8 @@ function pmSortVendors(list){
   switch(pmSortVal){
     case 'sisa-desc':  arr.sort((a,b)=> vendorRemaining(b) - vendorRemaining(a)); break;
     case 'sisa-asc':   arr.sort((a,b)=> vendorRemaining(a) - vendorRemaining(b)); break;
+    case 'terbayar-desc': arr.sort((a,b)=> vendorPaid(b) - vendorPaid(a)); break;
+    case 'terbayar-asc':  arr.sort((a,b)=> vendorPaid(a) - vendorPaid(b)); break;
     case 'harga-desc': arr.sort((a,b)=> vendorPrice(b) - vendorPrice(a)); break;
     case 'name-asc':   arr.sort((a,b)=> (a.name||'').localeCompare(b.name||'', 'id')); break;
   }
@@ -4031,8 +4057,9 @@ function pmPayPkgLabel(v, pay){
   return idx > -1 ? pmPkgName(v.packages[idx], idx) : '';
 }
 function pmPkgSummaryHtml(v){
-  const list = pmPkgList(v);
+  const list = pmPkgList(v).slice();
   const pays = v.payments || [];
+  (v.packages||[]).forEach(x=>{ if(!list.includes(x) && pays.some(p=>p.packageId === x.id)) list.push(x); });
   if(!list.length || !pays.some(p=> p.packageId && list.some(x=>x.id === p.packageId))) return '';
   const sum = arr => arr.reduce((t,p)=> t + (Number(p.amount)||0), 0);
   const rows = list.map(x=>{
@@ -4045,7 +4072,11 @@ function pmPkgSummaryHtml(v){
 }
 function pmFillPkgSelect(selId, wrapId, v, selected){
   const sel = document.getElementById(selId), wrap = document.getElementById(wrapId);
-  const list = pmPkgList(v);
+  const list = pmPkgList(v).slice();
+  if(selected){
+    const extra = ((v && v.packages) || []).find(x=>x.id === selected);
+    if(extra && !list.includes(extra)) list.push(extra);
+  }
   if(!list.length){ sel.innerHTML = ''; wrap.style.display = 'none'; return; }
   sel.innerHTML = '<option value="">Semua / tidak spesifik paket</option>' + list.map(x=>{
     const idx = v.packages.indexOf(x);
@@ -4061,11 +4092,27 @@ document.getElementById('pmStatusFilter').addEventListener('change', e=>{ pmStat
 document.getElementById('pmSortSelect').addEventListener('change', e=>{ pmSortVal = e.target.value; renderPayments(); });
 document.getElementById('paymentsList').addEventListener('click', e=>{
   const btn = e.target.closest('button[data-pm-hide]');
-  if(!btn) return;
-  const cat = btn.dataset.pmHide;
-  if(!Array.isArray(state.hiddenPaymentCats)) state.hiddenPaymentCats = [];
-  if(!state.hiddenPaymentCats.includes(cat)) state.hiddenPaymentCats.push(cat);
-  scheduleSave(); renderPayments();
+  if(btn){
+    const cat = btn.dataset.pmHide;
+    if(!Array.isArray(state.hiddenPaymentCats)) state.hiddenPaymentCats = [];
+    if(!state.hiddenPaymentCats.includes(cat)) state.hiddenPaymentCats.push(cat);
+    scheduleSave(); renderPayments();
+    return;
+  }
+  const catBtn = e.target.closest('button[data-pm-collapse-cat]');
+  if(catBtn){
+    const ids = getAllChosenVendors().filter(x=>x.cat === catBtn.dataset.pmCollapseCat).map(x=>x.v.id);
+    const allMin = ids.length > 0 && ids.every(id=>pmCollapsedVendors.has(id));
+    ids.forEach(id=>{ if(allMin) pmCollapsedVendors.delete(id); else pmCollapsedVendors.add(id); });
+    renderPayments();
+    return;
+  }
+  const top = e.target.closest('.payment-card-top');
+  if(top){
+    const id = top.closest('.payment-card').dataset.vendor;
+    if(pmCollapsedVendors.has(id)) pmCollapsedVendors.delete(id); else pmCollapsedVendors.add(id);
+    renderPayments();
+  }
 });
 document.getElementById('pmHiddenCatsBar').addEventListener('click', e=>{
   const btn = e.target.closest('button[data-pm-show]');
@@ -4076,22 +4123,50 @@ document.getElementById('pmHiddenCatsBar').addEventListener('click', e=>{
 
 let payingVendorId = null;
 
-function openPaymentModal(vendorId){
+let editingPaymentId = null;
+let pReceiptDraft = null;   // gambar nota yang sedang diedit di modal (null = tanpa gambar)
+
+function pUpdateReceiptUI(){
+  const thumb = document.getElementById('pReceiptThumb');
+  if(pReceiptDraft){ thumb.src = pReceiptDraft; thumb.style.display = ''; }
+  else { thumb.removeAttribute('src'); thumb.style.display = 'none'; }
+  document.getElementById('pReceiptChange').textContent = pReceiptDraft ? 'Ganti Gambar' : 'Lampirkan Gambar';
+  document.getElementById('pReceiptRemove').style.display = pReceiptDraft ? '' : 'none';
+}
+document.getElementById('pReceiptChange').addEventListener('click', ()=>{
+  pickReceiptImage(img=>{ pReceiptDraft = img; pUpdateReceiptUI(); });
+});
+document.getElementById('pReceiptRemove').addEventListener('click', ()=>{
+  if(confirm('Hapus gambar nota dari catatan ini?')){ pReceiptDraft = null; pUpdateReceiptUI(); }
+});
+
+function openPaymentModal(vendorId, paymentId){
   payingVendorId = vendorId;
+  editingPaymentId = paymentId || null;
   const v = findVendorById(vendorId);
+  const pay = (v && paymentId) ? (v.payments||[]).find(x=>x.id === paymentId) : null;
+  if(paymentId && !pay){ payingVendorId = null; editingPaymentId = null; return; }
   document.getElementById('paymentModalVendorName').textContent = v ? v.name : '';
+  document.querySelector('#paymentModalOverlay .modal-badge').textContent = pay ? '✎ UBAH PEMBAYARAN' : '+ CATAT PEMBAYARAN';
+  document.querySelector('#paymentModalOverlay .modal-title').textContent = pay ? 'Ubah Pembayaran' : 'Tambah Pembayaran';
+  document.getElementById('paymentModalSubmit').textContent = pay ? '✓ Simpan Perubahan' : '✓ Simpan Pembayaran';
   const amountInput = document.getElementById('pAmount');
-  amountInput.value = '';
-  amountInput.dataset.raw = '';
-  document.getElementById('pDate').value = new Date().toISOString().slice(0,10);
-  document.getElementById('pNote').value = '';
-  pmFillPkgSelect('pPkg', 'pPkgWrap', v, '');
+  amountInput.value = pay ? formatRupiahInput(Number(pay.amount)||0) : '';
+  amountInput.dataset.raw = pay ? String(Number(pay.amount)||0) : '';
+  document.getElementById('pDate').value = pay ? (pay.date || '') : new Date().toISOString().slice(0,10);
+  document.getElementById('pNote').value = pay ? (pay.note || '') : '';
+  pmFillPkgSelect('pPkg', 'pPkgWrap', v, pay ? (pay.packageId || '') : '');
+  pReceiptDraft = (pay && pay.receipt) ? pay.receipt : null;
+  document.getElementById('pReceiptWrap').style.display = pay ? '' : 'none';
+  pUpdateReceiptUI();
   document.getElementById('paymentModalOverlay').classList.add('show');
-  amountInput.focus();
+  if(!pay) amountInput.focus();
 }
 function closePaymentModal(){
   document.getElementById('paymentModalOverlay').classList.remove('show');
   payingVendorId = null;
+  editingPaymentId = null;
+  pReceiptDraft = null;
 }
 document.getElementById('paymentModalClose').addEventListener('click', closePaymentModal);
 document.getElementById('paymentModalCancel').addEventListener('click', closePaymentModal);
@@ -4112,10 +4187,17 @@ document.getElementById('paymentModalSubmit').addEventListener('click', ()=>{
   const date = document.getElementById('pDate').value;
   const note = document.getElementById('pNote').value.trim();
   if(!v.payments) v.payments = [];
-  const newPay = {id:uid(), amount, date, note};
   const pPkgId = document.getElementById('pPkg').value;
-  if(pPkgId) newPay.packageId = pPkgId;
-  v.payments.push(newPay);
+  const existing = editingPaymentId ? v.payments.find(x=>x.id === editingPaymentId) : null;
+  if(existing){
+    existing.amount = amount; existing.date = date; existing.note = note;
+    if(pPkgId) existing.packageId = pPkgId; else delete existing.packageId;
+    if(pReceiptDraft) existing.receipt = pReceiptDraft; else delete existing.receipt;
+  } else {
+    const newPay = {id:uid(), amount, date, note};
+    if(pPkgId) newPay.packageId = pPkgId;
+    v.payments.push(newPay);
+  }
   scheduleSave();
   closePaymentModal();
   renderPayments();
