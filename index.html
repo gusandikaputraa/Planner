@@ -1083,6 +1083,24 @@
         <div class="sub">Sama dengan Estimasi Terpakai di Ringkasan</div>
       </div>
     </div>
+    <div class="vendor-toolbar">
+      <div class="search-wrap"><input type="text" id="pmSearch" placeholder="Cari vendor, paket, atau catatan pembayaran..."></div>
+      <select id="pmCategoryFilter"><option value="semua">Semua Kategori</option></select>
+      <select id="pmStatusFilter">
+        <option value="semua">Semua Status</option>
+        <option value="belum">Belum Bayar</option>
+        <option value="dp">DP / Sebagian</option>
+        <option value="lunas">Lunas</option>
+      </select>
+      <select id="pmSortSelect">
+        <option value="default">Urutan Default</option>
+        <option value="sisa-desc">Sisa Terbesar</option>
+        <option value="sisa-asc">Sisa Terkecil</option>
+        <option value="harga-desc">Harga Termahal</option>
+        <option value="name-asc">Nama A-Z</option>
+      </select>
+    </div>
+    <div class="hidden-cats-bar" id="pmHiddenCatsBar"></div>
     <div id="paymentsList"></div>
     <div class="payment-card" id="expensesSection" style="margin-top:26px;">
       <div class="payment-card-top">
@@ -1232,6 +1250,10 @@
     <p class="modal-title">Tambah Pembayaran</p>
     <p class="modal-sub">Untuk vendor: <b id="paymentModalVendorName"></b></p>
     <div class="modal-body">
+      <div class="mfield" id="pPkgWrap" style="display:none;">
+        <label>Untuk paket (opsional)</label>
+        <select id="pPkg"></select>
+      </div>
       <div class="mfield">
         <label>Jumlah Pembayaran <span class="req">*</span></label>
         <input type="text" inputmode="numeric" id="pAmount" placeholder="Rp 0">
@@ -1379,6 +1401,10 @@
           <label>Catat ke</label>
           <select id="rcTarget"></select>
         </div>
+        <div class="mfield" id="rcPkgWrap" style="display:none;">
+          <label>Untuk paket (opsional)</label>
+          <select id="rcPkg"></select>
+        </div>
         <div class="mfield">
           <label>Jumlah <span class="req">*</span></label>
           <input type="text" inputmode="numeric" id="rcAmount" placeholder="Rp 0">
@@ -1490,6 +1516,7 @@ let state = {
   guests: [],
   guestGroups: [],
   hiddenCategories: [],
+  hiddenPaymentCats: [],
   vendorSubGroups: {},
   expenses: []
 };
@@ -1506,6 +1533,10 @@ let vendorSearchTerm = '';
 let vendorCategoryFilterVal = 'semua';
 let vendorStatusFilterVal = 'semua';
 let vendorSortVal = 'default';
+let pmSearchTerm = '';
+let pmCategoryFilterVal = 'semua';
+let pmStatusFilterVal = 'semua';
+let pmSortVal = 'default';
 let collapsedSubgroups = new Set(); // key = "kategori||namaSubKelompok"
 const PAYMENT_STATUS_LABELS = {belum:'Belum Bayar', dp:'DP / Sebagian', lunas:'Lunas'};
 let editingTaskId = null;
@@ -1621,6 +1652,7 @@ onValue(dataRef, (snapshot) => {
     if(!state.guests) state.guests = [];
     if(!state.guestGroups || !state.guestGroups.length) state.guestGroups = [...DEFAULT_GUEST_GROUPS];
     if(!state.hiddenCategories) state.hiddenCategories = [];
+    if(!Array.isArray(state.hiddenPaymentCats)) state.hiddenPaymentCats = [];
     if(!state.vendorSubGroups) state.vendorSubGroups = {};
     if(!Array.isArray(state.expenses)) state.expenses = [];
 
@@ -1681,6 +1713,7 @@ onValue(dataRef, (snapshot) => {
     DEFAULT_CATEGORIES.forEach(c => state.vendors[c] = []);
     state.guestGroups = [...DEFAULT_GUEST_GROUPS];
     state.hiddenCategories = [];
+    state.hiddenPaymentCats = [];
     state.vendorSubGroups = {};
     updateUIFromState();
   }
@@ -2961,7 +2994,15 @@ function rcBuildTargets(selected){
   });
   sel.innerHTML = html;
   sel.value = Array.from(sel.options).some(o=>o.value === selected) ? selected : 'other';
+  rcBuildPkgs();
 }
+
+function rcBuildPkgs(){
+  const t = document.getElementById('rcTarget').value;
+  const v = t.indexOf('v:') === 0 ? findVendorById(t.slice(2)) : null;
+  pmFillPkgSelect('rcPkg', 'rcPkgWrap', v, '');
+}
+document.getElementById('rcTarget').addEventListener('change', rcBuildPkgs);
 
 function rcPrepareForm(ai, preview){
   const $ = id => document.getElementById(id);
@@ -3094,6 +3135,8 @@ function rcSave(){
     if(!v){ alert('Vendor tidak ditemukan.'); return; }
     if(!v.payments) v.payments = [];
     const pay = {id: uid(), amount, date, note};
+    const rcPkgId = document.getElementById('rcPkg').value;
+    if(rcPkgId) pay.packageId = rcPkgId;
     if(rcStoredImg) pay.receipt = rcStoredImg;
     v.payments.push(pay);
     label = v.name || 'vendor';
@@ -3465,6 +3508,11 @@ function renameCategory(oldName){
     const idx = state.hiddenCategories.indexOf(oldName);
     if(idx > -1) state.hiddenCategories[idx] = clean;
   }
+  if(Array.isArray(state.hiddenPaymentCats)){
+    const pidx = state.hiddenPaymentCats.indexOf(oldName);
+    if(pidx > -1) state.hiddenPaymentCats[pidx] = clean;
+  }
+  if(pmCategoryFilterVal === oldName) pmCategoryFilterVal = clean;
   if(vendorCategoryFilterVal === oldName) vendorCategoryFilterVal = clean;
 
   scheduleSave(); renderVendors(); renderDashboard();
@@ -3475,6 +3523,7 @@ document.getElementById('hiddenCatsBar').addEventListener('click', e=>{
   if(!btn) return;
   const cat = btn.dataset.cat;
   state.hiddenCategories = (state.hiddenCategories||[]).filter(c=>c!==cat);
+  state.hiddenPaymentCats = (state.hiddenPaymentCats||[]).filter(c=>c!==cat);
   scheduleSave(); renderVendors();
 });
 
@@ -3802,6 +3851,7 @@ document.getElementById('addGroupBtn').addEventListener('click', ()=>{
 function renderPayments(){
   renderExpenses();
   const wrap = document.getElementById('paymentsList');
+  const openHist = new Set(Array.from(wrap.querySelectorAll('.payment-history.open')).map(el=>el.id));
   const chosen = getAllChosenVendors();
 
   const totalHarga = chosen.reduce((s,{v})=> s+vendorPrice(v), 0);
@@ -3828,10 +3878,20 @@ function renderPayments(){
   const byCat = {};
   chosen.forEach(({cat,v})=>{ if(!byCat[cat]) byCat[cat]=[]; byCat[cat].push(v); });
 
+  const hiddenPm = state.hiddenPaymentCats || [];
+  pmPrepareToolbar(Object.keys(byCat), hiddenPm);
+  const pmTerm = pmSearchTerm.trim().toLowerCase();
+
   let html = '';
+  let shownVendors = 0;
   Object.keys(byCat).forEach(cat=>{
-    html += `<p class="payment-cat-heading">${escapeHtml(cat)}</p>`;
-    byCat[cat].forEach(v=>{
+    if(hiddenPm.includes(cat)) return;
+    if(pmCategoryFilterVal !== 'semua' && pmCategoryFilterVal !== cat) return;
+    const catVendors = pmSortVendors(byCat[cat].filter(v=>pmVendorMatches(v, cat, pmTerm)));
+    if(!catVendors.length) return;
+    html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 10px;"><p class="payment-cat-heading" style="margin:0;">${escapeHtml(cat)}</p><button class="cat-hide-btn" data-pm-hide="${escapeAttr(cat)}" type="button">🙈 Sembunyikan</button></div>`;
+    catVendors.forEach(v=>{
+      shownVendors++;
       const total = vendorPrice(v);
       const paid = vendorPaid(v);
       const remaining = vendorRemaining(v);
@@ -3852,9 +3912,10 @@ function renderPayments(){
           </div>
           <button class="payment-toggle-btn" data-action="toggle-history" type="button">Lihat riwayat pembayaran (${payments.length}) ▾</button>
           <div class="payment-history" id="hist-${v.id}">
+            ${pmPkgSummaryHtml(v)}
             ${payments.length ? payments.map(p=>`
               <div class="payment-history-row" data-payment="${p.id}">
-                <span>${p.date ? new Date(p.date).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'}) : 'Tanpa tanggal'}${p.note ? ' · '+escapeHtml(p.note) : ''}</span>
+                <span>${p.date ? new Date(p.date).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'}) : 'Tanpa tanggal'}${p.note ? ' · '+escapeHtml(p.note) : ''}${pmPayPkgLabel(v, p) ? ' · 📦 '+escapeHtml(pmPayPkgLabel(v, p)) : ''}</span>
                 <span style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                   ${p.receipt ? `<img src="${p.receipt}" class="brosur-thumb" data-action="view-receipt" alt="Bukti pembayaran">` : `<button class="icon-btn" data-action="attach-receipt" title="Lampirkan gambar nota" type="button">📎</button>`}
                   <b>${formatRp(p.amount)}</b>
@@ -3868,7 +3929,9 @@ function renderPayments(){
       `;
     });
   });
+  if(!shownVendors) html = '<p class="section-sub">Tidak ada vendor yang cocok dengan pencarian atau filter, atau semua kategori sedang disembunyikan.</p>';
   wrap.innerHTML = html;
+  openHist.forEach(id=>{ const el = document.getElementById(id); if(el) el.classList.add('open'); });
 
   wrap.querySelectorAll('[data-action="toggle-history"]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
@@ -3916,6 +3979,101 @@ function renderPayments(){
   });
 }
 
+/* ---- Pembayaran: cari, filter, urutkan, sembunyikan kategori ---- */
+function pmPrepareToolbar(cats, hidden){
+  const sel = document.getElementById('pmCategoryFilter');
+  const visible = cats.filter(c=>!hidden.includes(c));
+  if(pmCategoryFilterVal !== 'semua' && !visible.includes(pmCategoryFilterVal)) pmCategoryFilterVal = 'semua';
+  sel.innerHTML = '<option value="semua">Semua Kategori</option>' + visible.map(c=>`<option value="${escapeAttr(c)}">${escapeHtml(c)}</option>`).join('');
+  sel.value = pmCategoryFilterVal;
+  const bar = document.getElementById('pmHiddenCatsBar');
+  bar.innerHTML = hidden.filter(c=>cats.includes(c)).map(cat=>`
+    <span class="hidden-cat-chip">🙈 ${escapeHtml(cat)} <button data-pm-show="${escapeAttr(cat)}" type="button">Tampilkan</button></span>
+  `).join('');
+}
+
+function pmVendorMatches(v, cat, term){
+  if(pmStatusFilterVal !== 'semua' && vendorPaymentStatus(v) !== pmStatusFilterVal) return false;
+  if(!term) return true;
+  const haystack = [
+    v.name||'', v.notes||'', cat||'',
+    ...((v.packages||[]).map(x=>x.name||'')),
+    ...((v.payments||[]).map(x=>x.note||''))
+  ].join(' ').toLowerCase();
+  return haystack.includes(term);
+}
+
+function pmSortVendors(list){
+  const arr = list.slice();
+  switch(pmSortVal){
+    case 'sisa-desc':  arr.sort((a,b)=> vendorRemaining(b) - vendorRemaining(a)); break;
+    case 'sisa-asc':   arr.sort((a,b)=> vendorRemaining(a) - vendorRemaining(b)); break;
+    case 'harga-desc': arr.sort((a,b)=> vendorPrice(b) - vendorPrice(a)); break;
+    case 'name-asc':   arr.sort((a,b)=> (a.name||'').localeCompare(b.name||'', 'id')); break;
+  }
+  return arr;
+}
+
+/* ---- Pembayaran per paket ---- */
+function pmPkgList(v){
+  const pk = (v && v.packages) || [];
+  const chosen = pk.filter(x=>x.chosen);
+  return chosen.length ? chosen : (pk.length ? [pk[0]] : []);
+}
+function pmPkgName(x, i){
+  const n = String((x && x.name) || '').trim();
+  if(!n) return 'Paket ' + (i+1);
+  return /^\d+$/.test(n) ? 'Paket ' + n : n;
+}
+function pmPayPkgLabel(v, pay){
+  if(!pay || !pay.packageId) return '';
+  const idx = (v.packages||[]).findIndex(x=>x.id === pay.packageId);
+  return idx > -1 ? pmPkgName(v.packages[idx], idx) : '';
+}
+function pmPkgSummaryHtml(v){
+  const list = pmPkgList(v);
+  const pays = v.payments || [];
+  if(!list.length || !pays.some(p=> p.packageId && list.some(x=>x.id === p.packageId))) return '';
+  const sum = arr => arr.reduce((t,p)=> t + (Number(p.amount)||0), 0);
+  const rows = list.map(x=>{
+    const idx = (v.packages||[]).indexOf(x);
+    return `<div class="payment-history-row"><span>📦 ${escapeHtml(pmPkgName(x, idx))}</span><span><b>${formatRp(sum(pays.filter(p=>p.packageId === x.id)))}</b> / ${formatRp(pkgTotal(x))}</span></div>`;
+  });
+  const general = sum(pays.filter(p=> !p.packageId || !list.some(x=>x.id === p.packageId)));
+  if(general > 0) rows.push(`<div class="payment-history-row"><span>Umum (tanpa paket)</span><span><b>${formatRp(general)}</b></span></div>`);
+  return `<div style="margin-bottom:12px;"><div class="amt-label" style="margin-bottom:4px;">Terbayar per paket</div>${rows.join('')}</div>`;
+}
+function pmFillPkgSelect(selId, wrapId, v, selected){
+  const sel = document.getElementById(selId), wrap = document.getElementById(wrapId);
+  const list = pmPkgList(v);
+  if(!list.length){ sel.innerHTML = ''; wrap.style.display = 'none'; return; }
+  sel.innerHTML = '<option value="">Semua / tidak spesifik paket</option>' + list.map(x=>{
+    const idx = v.packages.indexOf(x);
+    return `<option value="${escapeAttr(x.id)}">${escapeHtml(pmPkgName(x, idx))} — ${formatRp(pkgTotal(x))}</option>`;
+  }).join('');
+  sel.value = list.some(x=>x.id === selected) ? selected : '';
+  wrap.style.display = '';
+}
+
+document.getElementById('pmSearch').addEventListener('input', e=>{ pmSearchTerm = e.target.value; renderPayments(); });
+document.getElementById('pmCategoryFilter').addEventListener('change', e=>{ pmCategoryFilterVal = e.target.value; renderPayments(); });
+document.getElementById('pmStatusFilter').addEventListener('change', e=>{ pmStatusFilterVal = e.target.value; renderPayments(); });
+document.getElementById('pmSortSelect').addEventListener('change', e=>{ pmSortVal = e.target.value; renderPayments(); });
+document.getElementById('paymentsList').addEventListener('click', e=>{
+  const btn = e.target.closest('button[data-pm-hide]');
+  if(!btn) return;
+  const cat = btn.dataset.pmHide;
+  if(!Array.isArray(state.hiddenPaymentCats)) state.hiddenPaymentCats = [];
+  if(!state.hiddenPaymentCats.includes(cat)) state.hiddenPaymentCats.push(cat);
+  scheduleSave(); renderPayments();
+});
+document.getElementById('pmHiddenCatsBar').addEventListener('click', e=>{
+  const btn = e.target.closest('button[data-pm-show]');
+  if(!btn) return;
+  state.hiddenPaymentCats = (state.hiddenPaymentCats||[]).filter(c=>c !== btn.dataset.pmShow);
+  scheduleSave(); renderPayments();
+});
+
 let payingVendorId = null;
 
 function openPaymentModal(vendorId){
@@ -3927,6 +4085,7 @@ function openPaymentModal(vendorId){
   amountInput.dataset.raw = '';
   document.getElementById('pDate').value = new Date().toISOString().slice(0,10);
   document.getElementById('pNote').value = '';
+  pmFillPkgSelect('pPkg', 'pPkgWrap', v, '');
   document.getElementById('paymentModalOverlay').classList.add('show');
   amountInput.focus();
 }
@@ -3953,7 +4112,10 @@ document.getElementById('paymentModalSubmit').addEventListener('click', ()=>{
   const date = document.getElementById('pDate').value;
   const note = document.getElementById('pNote').value.trim();
   if(!v.payments) v.payments = [];
-  v.payments.push({id:uid(), amount, date, note});
+  const newPay = {id:uid(), amount, date, note};
+  const pPkgId = document.getElementById('pPkg').value;
+  if(pPkgId) newPay.packageId = pPkgId;
+  v.payments.push(newPay);
   scheduleSave();
   closePaymentModal();
   renderPayments();
