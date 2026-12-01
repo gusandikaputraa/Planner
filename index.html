@@ -401,8 +401,29 @@
     font-size:11.5px;font-weight:600;padding:6px 12px;border-radius:16px;
   }
   .hidden-cat-chip button{background:none;border:none;color:var(--ink);cursor:pointer;font-size:11px;font-weight:700;text-decoration:underline;padding:0;}
-  .vendor-toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;align-items:center;}
-  .vendor-toolbar .search-wrap{flex:1;min-width:200px;}
+  .vendor-toolbar{display:flex;gap:6px;flex-wrap:nowrap;margin-bottom:12px;align-items:center;}
+  .vendor-toolbar .search-wrap{flex:1;min-width:0;}
+  .vendor-toolbar .search-wrap input{padding:7px 14px;font-size:13px;}
+  .vendor-toolbar.tb-sticky{
+    position:sticky;top:var(--hdr-h,44px);z-index:140;
+    background:var(--paper);padding:6px 0;
+    box-shadow:0 6px 12px -10px rgba(27,46,40,0.25);
+  }
+  .tb-icon{
+    position:relative;flex:none;width:34px;height:34px;padding:0;
+    border:1px solid var(--line);border-radius:50%;background:var(--card);
+    display:inline-flex;align-items:center;justify-content:center;
+    font-size:15px;line-height:1;cursor:pointer;color:var(--ink);
+  }
+  .tb-icon select{
+    position:absolute;inset:0;width:100%;height:100%;opacity:0;
+    cursor:pointer;font-size:16px;padding:0;border-radius:50%;
+  }
+  .tb-icon.has-value{background:var(--gold-soft);border-color:var(--gold);}
+  .tb-icon.has-value::after{
+    content:'';position:absolute;top:1px;right:1px;width:8px;height:8px;
+    border-radius:50%;background:var(--gold);border:1.5px solid var(--paper);
+  }
   .vendor-toolbar select{
     font-family:'Inter',sans-serif;font-size:12.5px;border:1px solid var(--line);
     background:var(--card);padding:8px 12px;border-radius:18px;color:var(--ink);cursor:pointer;
@@ -412,8 +433,9 @@
     background:var(--card);padding:8px 14px;border-radius:18px;color:var(--ink);cursor:pointer;
     transition:all .15s ease;
   }
+  .chosen-filter-btn.tb-icon{width:34px;height:34px;padding:0;border-radius:50%;font-size:15px;font-weight:700;color:var(--ink-soft);}
   .chosen-filter-btn:hover{border-color:var(--gold);}
-  .chosen-filter-btn.active{background:var(--gold);border-color:var(--gold);color:#fff;font-weight:600;}
+  .chosen-filter-btn.active{background:var(--gold);border-color:var(--gold);color:#fff;}
   .vendor-empty-filtered{font-size:12.5px;color:var(--ink-soft);padding:14px;text-align:center;grid-column:1/-1;}
   .cat-head h3{
     font-family:'Fraunces',serif;
@@ -1053,33 +1075,52 @@
   </section>
 
   <section class="view" id="view-vendor">
-    <p class="section-title">Perbandingan Vendor</p>
-    <p class="section-sub">Tambahkan beberapa pilihan vendor per kategori, lalu bandingkan harga, rating, dan status. Tandai "Pilih" pada vendor yang sudah deal.</p>
-    <div class="vendor-toolbar">
-      <div class="search-wrap"><input type="text" id="vendorSearch" placeholder="Cari nama vendor, catatan, atau kontak..."></div>
-      <select id="vendorCategoryFilter"><option value="semua">Semua Kategori</option></select>
-      <select id="vendorStatusFilter">
+    <div class="vendor-toolbar tb-sticky">
+      <div class="search-wrap"><input type="text" id="vendorSearch" placeholder="🔍 Cari vendor…" title="Cari nama vendor, catatan, atau kontak"></div>
+      <label class="tb-icon" title="Kategori"><span>🗂️</span><select id="vendorCategoryFilter"><option value="semua">Semua Kategori</option></select></label>
+      <label class="tb-icon" title="Status"><span>🚦</span><select id="vendorStatusFilter">
         <option value="semua">Semua Status</option>
         <option value="pertimbangan">Pertimbangan</option>
         <option value="dihubungi">Dihubungi</option>
         <option value="deal">Deal</option>
         <option value="ditolak">Ditolak</option>
-      </select>
-      <button type="button" class="chosen-filter-btn" id="vendorChosenFilter" aria-pressed="false" title="Tampilkan hanya vendor yang sudah dipilih">✓ Dipilih saja</button>
-      <select id="vendorSortSelect">
+      </select></label>
+      <button type="button" class="tb-icon chosen-filter-btn" id="vendorChosenFilter" aria-pressed="false" title="Hanya vendor yang dipilih" aria-label="Hanya vendor yang dipilih">✓</button>
+      <label class="tb-icon" title="Urutkan"><span>↕️</span><select id="vendorSortSelect">
         <option value="default">Urutan Default</option>
         <option value="price-asc">Harga Termurah</option>
         <option value="price-desc">Harga Termahal</option>
         <option value="rating-desc">Rating Tertinggi</option>
         <option value="name-asc">Nama A-Z</option>
-      </select>
+      </select></label>
     </div>
+    <p class="section-title">Perbandingan Vendor</p>
+    <p class="section-sub">Tambahkan beberapa pilihan vendor per kategori, lalu bandingkan harga, rating, dan status. Tandai "Pilih" pada vendor yang sudah deal.</p>
     <div class="hidden-cats-bar" id="hiddenCatsBar"></div>
     <div id="vendorCategories"></div>
     <button class="add-btn ghost" id="addCategoryBtn" style="margin-top:6px;">+ Tambah kategori baru</button>
   </section>
 
   <section class="view" id="view-payments">
+    <div class="vendor-toolbar tb-sticky">
+      <div class="search-wrap"><input type="text" id="pmSearch" placeholder="🔍 Cari vendor / paket…" title="Cari vendor, paket, atau catatan pembayaran"></div>
+      <label class="tb-icon" title="Kategori"><span>🗂️</span><select id="pmCategoryFilter"><option value="semua">Semua Kategori</option></select></label>
+      <label class="tb-icon" title="Status pembayaran"><span>🚦</span><select id="pmStatusFilter">
+        <option value="semua">Semua Status</option>
+        <option value="belum">Belum Bayar</option>
+        <option value="dp">DP / Sebagian</option>
+        <option value="lunas">Lunas</option>
+      </select></label>
+      <label class="tb-icon" title="Urutkan"><span>↕️</span><select id="pmSortSelect">
+        <option value="default">Urutan Default</option>
+        <option value="sisa-desc">Sisa Terbesar</option>
+        <option value="sisa-asc">Sisa Terkecil</option>
+        <option value="terbayar-desc">Terbayar Terbesar</option>
+        <option value="terbayar-asc">Terbayar Terkecil</option>
+        <option value="harga-desc">Harga Termahal</option>
+        <option value="name-asc">Nama A-Z</option>
+      </select></label>
+    </div>
     <p class="section-title">Pembayaran Vendor</p>
     <p class="section-sub">Tracking pembayaran untuk semua vendor yang sudah ditandai "Dipilih", dikelompokkan per kategori.</p>
     <div class="receipt-bar">
@@ -1119,25 +1160,6 @@
         <div class="value gold" id="pmGrandTotal">Rp 0</div>
         <div class="sub">Sama dengan Estimasi Terpakai di Ringkasan</div>
       </div>
-    </div>
-    <div class="vendor-toolbar">
-      <div class="search-wrap"><input type="text" id="pmSearch" placeholder="Cari vendor, paket, atau catatan pembayaran..."></div>
-      <select id="pmCategoryFilter"><option value="semua">Semua Kategori</option></select>
-      <select id="pmStatusFilter">
-        <option value="semua">Semua Status</option>
-        <option value="belum">Belum Bayar</option>
-        <option value="dp">DP / Sebagian</option>
-        <option value="lunas">Lunas</option>
-      </select>
-      <select id="pmSortSelect">
-        <option value="default">Urutan Default</option>
-        <option value="sisa-desc">Sisa Terbesar</option>
-        <option value="sisa-asc">Sisa Terkecil</option>
-        <option value="terbayar-desc">Terbayar Terbesar</option>
-        <option value="terbayar-asc">Terbayar Terkecil</option>
-        <option value="harga-desc">Harga Termahal</option>
-        <option value="name-asc">Nama A-Z</option>
-      </select>
     </div>
     <div class="hidden-cats-bar" id="pmHiddenCatsBar"></div>
     <div id="paymentsList"></div>
@@ -1870,6 +1892,22 @@ function formatRupiahInput(n){
   return "Rp " + n.toLocaleString('id-ID');
 }
 
+function refreshToolbarIndicators(){
+  document.querySelectorAll('.tb-icon select').forEach(sel=>{
+    const def = (sel.options[0] && sel.options[0].value) || '';
+    sel.parentElement.classList.toggle('has-value', sel.value !== def);
+  });
+}
+document.querySelectorAll('.tb-icon select').forEach(sel=> sel.addEventListener('change', refreshToolbarIndicators));
+(function(){
+  const hdr = document.querySelector('.tabs-sticky-wrap');
+  if(!hdr) return;
+  const upd = ()=> document.documentElement.style.setProperty('--hdr-h', hdr.offsetHeight + 'px');
+  upd();
+  if(window.ResizeObserver) new ResizeObserver(upd).observe(hdr);
+  window.addEventListener('resize', upd);
+})();
+
 window.switchView = (viewName) => {
     flushSaveNow();
     document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.remove('active'));
@@ -2321,6 +2359,7 @@ function renderHiddenCatsBar(hidden){
 }
 
 function renderVendors(){
+  refreshToolbarIndicators();
   const wrap = document.getElementById('vendorCategories');
   wrap.innerHTML = '';
 
@@ -3967,6 +4006,7 @@ document.getElementById('addGroupBtn').addEventListener('click', ()=>{
 
 /* ---------------- Payments tab rendering ---------------- */
 function renderPayments(){
+  refreshToolbarIndicators();
   renderExpenses();
   const wrap = document.getElementById('paymentsList');
   const openHist = new Set(Array.from(wrap.querySelectorAll('.payment-history.open')).map(el=>el.id));
