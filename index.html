@@ -436,6 +436,10 @@
     background:var(--gold-soft);
     animation:subgroupFlashPulse 1.8s ease;
   }
+  .vcard.link-flash, .payment-card.link-flash{
+    box-shadow:0 0 0 3px var(--gold), 0 8px 22px -8px rgba(180,146,63,0.45);
+    animation:subgroupFlashPulse 1.8s ease;
+  }
   @keyframes subgroupFlashPulse{
     0%{box-shadow:0 0 0 3px var(--gold), 0 8px 22px -8px rgba(180,146,63,0.45);}
     60%{box-shadow:0 0 0 3px var(--gold), 0 8px 22px -8px rgba(180,146,63,0.45);}
@@ -2123,6 +2127,61 @@ function goToVendorSubgroup(cat, subGroupLabel){
   });
 }
 
+// Lompat dari menu Pembayaran ke kartu vendor yang sama di menu Vendor.
+function goToVendorCard(vendorId){
+  let cat = null, v = null;
+  Object.keys(state.vendors).forEach(c=>{
+    const f = (state.vendors[c]||[]).find(x=>x.id === vendorId);
+    if(f){ cat = c; v = f; }
+  });
+  if(!v) return;
+  switchView('vendor');
+  // Pastikan kartunya tidak tersembunyi oleh kategori disembunyikan, sub-kelompok dilipat, atau filter/pencarian.
+  if(state.hiddenCategories && state.hiddenCategories.includes(cat)){
+    state.hiddenCategories = state.hiddenCategories.filter(c => c !== cat);
+    scheduleSave();
+  }
+  collapsedSubgroups.delete(cat + '||' + (v.subGroup || ''));
+  if(vendorCategoryFilterVal !== 'semua' && vendorCategoryFilterVal !== cat) vendorCategoryFilterVal = cat;
+  vendorStatusFilterVal = 'semua';
+  document.getElementById('vendorStatusFilter').value = 'semua';
+  vendorSearchTerm = '';
+  document.getElementById('vendorSearch').value = '';
+  renderVendors();
+  requestAnimationFrame(()=>{
+    const card = document.querySelector('#vendorCategories .vcard[data-vendor-id="' + vendorId + '"]');
+    if(!card) return;
+    card.scrollIntoView({behavior:'smooth', block:'center'});
+    card.classList.add('link-flash');
+    setTimeout(()=> card.classList.remove('link-flash'), 1800);
+  });
+}
+
+// Lompat dari menu Vendor ke kartu pembayaran vendor yang sama di menu Pembayaran.
+function goToPaymentCard(vendorId){
+  const hit = getAllChosenVendors().find(x=>x.v.id === vendorId);
+  if(!hit){ alert('Vendor ini belum ditandai "Dipilih", jadi belum ada di menu Pembayaran.'); return; }
+  switchView('payments');
+  if(Array.isArray(state.hiddenPaymentCats) && state.hiddenPaymentCats.includes(hit.cat)){
+    state.hiddenPaymentCats = state.hiddenPaymentCats.filter(c => c !== hit.cat);
+    scheduleSave();
+  }
+  pmCollapsedVendors.delete(vendorId);
+  pmCategoryFilterVal = 'semua';
+  pmStatusFilterVal = 'semua';
+  document.getElementById('pmStatusFilter').value = 'semua';
+  pmSearchTerm = '';
+  document.getElementById('pmSearch').value = '';
+  renderPayments();
+  requestAnimationFrame(()=>{
+    const card = document.querySelector('#paymentsList .payment-card[data-vendor="' + vendorId + '"]');
+    if(!card) return;
+    card.scrollIntoView({behavior:'smooth', block:'center'});
+    card.classList.add('link-flash');
+    setTimeout(()=> card.classList.remove('link-flash'), 1800);
+  });
+}
+
 function renderDashboard(){
   document.getElementById('dbBudget').textContent = formatRp(state.totalBudget);
   const totalSpent = totalVendorEstimate() + otherExpensesTotal();
@@ -2462,6 +2521,7 @@ function renderVendorCard(cat, v){
         ${Object.entries(STATUS_LABELS).map(([k,l])=>`<option value="${k}" ${v.status===k?'selected':''}>${l}</option>`).join('')}
       </select>
       <button class="copy-card-btn" data-action="copyto" type="button" title="Salin vendor ini ke kategori lain">📋 Salin ke…</button>
+      ${v.chosen ? '<button class="copy-card-btn" data-action="gopay" type="button" title="Buka di menu Pembayaran">💳 Pembayaran</button>' : ''}
       <button class="choose-btn ${v.chosen?'is-chosen':''}" data-action="choose">${v.chosen ? '✓ Dipilih' : 'Pilih'}</button>
     </div>
   `;
@@ -2500,6 +2560,8 @@ function renderVendorCard(cat, v){
     statusSel.className = 'status-pill status-' + v.status;
     scheduleSave(); renderDashboard();
   });
+  const goPayBtn = el.querySelector('[data-action="gopay"]');
+  if(goPayBtn) goPayBtn.addEventListener('click', ()=> goToPaymentCard(v.id));
   el.querySelector('[data-action="choose"]').addEventListener('click', ()=>{
     v.chosen = !v.chosen;
     scheduleSave(); renderVendors(); renderDashboard();
@@ -3920,7 +3982,7 @@ function renderPayments(){
         <div class="payment-card${pmCollapsedVendors.has(v.id) ? ' pm-min' : ''}" data-vendor="${v.id}">
           <div class="payment-card-top">
             <div class="payment-vendor-name"><span class="pm-chev">▾</span>${escapeHtml(v.name || 'Vendor tanpa nama')}<span class="pm-min-sum">· Sisa ${formatRp(remaining)}</span></div>
-            <span class="payment-status-pill payment-status-${status}">${PAYMENT_STATUS_LABELS[status]}</span>
+            <span style="display:flex;align-items:center;gap:8px;flex-shrink:0;"><button class="cat-hide-btn" data-pm-gov="${v.id}" type="button" title="Buka di menu Vendor">↗ Vendor</button><span class="payment-status-pill payment-status-${status}">${PAYMENT_STATUS_LABELS[status]}</span></span>
           </div>
           <div class="progress-track"><div class="progress-fill ${remaining>0 && status!=='belum' ? '' : ''}" style="width:${pct}%"></div></div>
           <div class="payment-amounts">
@@ -4097,6 +4159,11 @@ document.getElementById('paymentsList').addEventListener('click', e=>{
     if(!Array.isArray(state.hiddenPaymentCats)) state.hiddenPaymentCats = [];
     if(!state.hiddenPaymentCats.includes(cat)) state.hiddenPaymentCats.push(cat);
     scheduleSave(); renderPayments();
+    return;
+  }
+  const goVendorBtn = e.target.closest('button[data-pm-gov]');
+  if(goVendorBtn){
+    goToVendorCard(goVendorBtn.dataset.pmGov);
     return;
   }
   const catBtn = e.target.closest('button[data-pm-collapse-cat]');
