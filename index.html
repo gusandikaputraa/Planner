@@ -68,15 +68,15 @@
   }
   .sticky-logo{
     flex:none;
-    width:34px;height:34px;
+    width:24px;height:24px;
     object-fit:contain;
-    margin-left:14px;
+    margin-left:10px;
   }
   .tabs-row .save-btn-manual{
     flex:none;
-    margin-right:14px;
-    padding:8px 14px;
-    font-size:12px;
+    margin-right:10px;
+    padding:4px 10px;
+    font-size:11px;
   }
   h1{
     font-family:'Fraunces',serif;
@@ -132,19 +132,19 @@
   nav.tabs{
     display:flex;
     justify-content:center;
-    gap:4px;
-    padding:0 16px 24px;
+    gap:2px;
+    padding:0 6px;
     flex-wrap:wrap;
   }
   nav.tabs button{
     font-family:'Inter',sans-serif;
-    font-size:13px;
+    font-size:12px;
     font-weight:600;
-    letter-spacing:0.3px;
+    letter-spacing:0.2px;
     background:transparent;
     border:none;
     color:var(--ink-soft);
-    padding:9px 18px;
+    padding:5px 12px;
     border-radius:20px;
     cursor:pointer;
     transition:all .15s ease;
@@ -160,8 +160,8 @@
     top:0;
     z-index:150;
     background:var(--paper);
-    padding-top:10px;
-    padding-bottom:10px;
+    padding-top:4px;
+    padding-bottom:4px;
     box-shadow:0 6px 14px -10px rgba(27,46,40,0.25);
   }
   .save-manual-row{
@@ -180,17 +180,17 @@
 
   .presence-bar{
     display:flex;flex-wrap:wrap;justify-content:center;
-    gap:8px;
-    padding:0 16px 10px;
+    gap:5px;
+    padding:2px 12px 0;
   }
   .presence-chip{
     display:inline-flex;align-items:center;gap:5px;
-    font-family:'Inter',sans-serif;font-size:11.5px;font-weight:600;
+    font-family:'Inter',sans-serif;font-size:10.5px;font-weight:600;
     color:var(--ink-soft);
     background:var(--card);
     border:1px solid var(--line);
     border-radius:20px;
-    padding:4px 10px 4px 8px;
+    padding:1px 8px 1px 6px;
     white-space:nowrap;
   }
   .presence-chip.presence-me{
@@ -199,12 +199,12 @@
   .presence-view{color:var(--ink-soft);opacity:0.7;font-weight:500;}
   .presence-warning{
     display:none;
-    font-family:'Inter',sans-serif;font-size:12.5px;font-weight:600;
+    font-family:'Inter',sans-serif;font-size:11.5px;font-weight:600;
     color:#8C4A1F;
     background:#FCEFE0;
     border-top:1px solid #EBD3AE;
     text-align:center;
-    padding:9px 16px;
+    padding:5px 12px;
   }
   .presence-warning.show{display:block;}
 
@@ -407,6 +407,13 @@
     font-family:'Inter',sans-serif;font-size:12.5px;border:1px solid var(--line);
     background:var(--card);padding:8px 12px;border-radius:18px;color:var(--ink);cursor:pointer;
   }
+  .chosen-filter-btn{
+    font-family:'Inter',sans-serif;font-size:12.5px;border:1px solid var(--line);
+    background:var(--card);padding:8px 14px;border-radius:18px;color:var(--ink);cursor:pointer;
+    transition:all .15s ease;
+  }
+  .chosen-filter-btn:hover{border-color:var(--gold);}
+  .chosen-filter-btn.active{background:var(--gold);border-color:var(--gold);color:#fff;font-weight:600;}
   .vendor-empty-filtered{font-size:12.5px;color:var(--ink-soft);padding:14px;text-align:center;grid-column:1/-1;}
   .cat-head h3{
     font-family:'Fraunces',serif;
@@ -890,6 +897,22 @@
   /* ---------- catat pengeluaran dari gambar ---------- */
   .receipt-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 18px;}
   .receipt-bar-hint{font-size:12px;color:var(--ink-soft);}
+  .pay-fab{
+    position:fixed;right:14px;
+    bottom:calc(18px + env(safe-area-inset-bottom, 0px));
+    z-index:120;
+    display:none;flex-direction:column;gap:10px;
+  }
+  body.on-payments .pay-fab{display:flex;}
+  .pay-fab button{
+    width:46px;height:46px;border-radius:50%;
+    border:1.5px solid var(--gold);background:var(--card);color:var(--gold);
+    font-size:20px;line-height:1;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;padding:0;
+    box-shadow:var(--shadow);transition:all .15s ease;
+  }
+  .pay-fab button.primary{background:var(--ink);border-color:var(--ink);color:var(--paper);}
+  .pay-fab button:hover{transform:scale(1.06);}
   .receipt-link{background:none;border:none;color:var(--ink-soft);font-size:12px;text-decoration:underline;cursor:pointer;margin-top:12px;padding:0;font-family:'Inter',sans-serif;display:block;}
   .rc-loading{text-align:center;padding:26px 0;color:var(--ink-soft);font-size:13px;}
   .rc-spinner{width:30px;height:30px;border:3px solid var(--line);border-top-color:var(--gold);border-radius:50%;margin:0 auto 12px;animation:rcspin .8s linear infinite;}
@@ -980,6 +1003,11 @@
   <div class="presence-warning" id="presenceWarning"></div>
 </div>
 
+<div class="pay-fab">
+  <button class="primary" id="receiptOpenBtn" type="button" title="Catat dari Gambar" aria-label="Catat dari Gambar">📷</button>
+  <button id="receiptManualBtn" type="button" title="Input Manual" aria-label="Input Manual">✍️</button>
+</div>
+
 <main>
   <section class="view active" id="view-dashboard">
     <p class="section-title">Ringkasan Anggaran</p>
@@ -1037,6 +1065,7 @@
         <option value="deal">Deal</option>
         <option value="ditolak">Ditolak</option>
       </select>
+      <button type="button" class="chosen-filter-btn" id="vendorChosenFilter" aria-pressed="false" title="Tampilkan hanya vendor yang sudah dipilih">✓ Dipilih saja</button>
       <select id="vendorSortSelect">
         <option value="default">Urutan Default</option>
         <option value="price-asc">Harga Termurah</option>
@@ -1054,9 +1083,7 @@
     <p class="section-title">Pembayaran Vendor</p>
     <p class="section-sub">Tracking pembayaran untuk semua vendor yang sudah ditandai "Dipilih", dikelompokkan per kategori.</p>
     <div class="receipt-bar">
-      <button class="add-btn" id="receiptOpenBtn" type="button">📷 Catat dari Gambar</button>
-      <button class="add-btn ghost" id="receiptManualBtn" type="button">✍️ Input Manual</button>
-      <span class="receipt-bar-hint">Foto nota atau screenshot bukti transfer, lalu dibaca otomatis. Bisa juga tempel (Ctrl+V) atau tarik gambar ke halaman ini.</span>
+      <span class="receipt-bar-hint">Gunakan tombol 📷 (catat dari gambar) atau ✍️ (input manual) di pojok kanan bawah. Foto nota atau screenshot bukti transfer akan dibaca otomatis. Bisa juga tempel (Ctrl+V) atau tarik gambar ke halaman ini.</span>
     </div>
     <div class="grid-cards" style="margin-bottom:22px;">
       <div class="card">
@@ -1552,6 +1579,7 @@ let pieDrillCat = null;
 let vendorSearchTerm = '';
 let vendorCategoryFilterVal = 'semua';
 let vendorStatusFilterVal = 'semua';
+let vendorChosenOnly = false;
 let vendorSortVal = 'default';
 let pmSearchTerm = '';
 let pmCategoryFilterVal = 'semua';
@@ -1848,6 +1876,7 @@ window.switchView = (viewName) => {
     document.querySelectorAll('section.view').forEach(v=>v.classList.remove('active'));
     document.querySelector(`nav.tabs button[data-view="${viewName}"]`).classList.add('active');
     document.getElementById('view-'+viewName).classList.add('active');
+    document.body.classList.toggle('on-payments', viewName === 'payments');
     if(viewName === 'dashboard') renderDashboard();
     if(viewName === 'guests') renderGuests();
     updateMyPresenceView(viewName);
@@ -2108,6 +2137,9 @@ function goToVendorSubgroup(cat, subGroupLabel){
   // Reset filter status & pencarian juga, supaya vendor di sub-kelompok
   // yang dituju tidak ikut tersaring/hilang karena filter lama.
   vendorStatusFilterVal = 'semua';
+  vendorChosenOnly = false;
+  const chosenBtn = document.getElementById('vendorChosenFilter');
+  if(chosenBtn){ chosenBtn.classList.remove('active'); chosenBtn.setAttribute('aria-pressed','false'); }
   const statusSelect = document.getElementById('vendorStatusFilter');
   if(statusSelect) statusSelect.value = 'semua';
   vendorSearchTerm = '';
@@ -2306,6 +2338,7 @@ function renderVendors(){
     const fullList = state.vendors[cat];
     let list = fullList.filter(v=>{
       if(vendorStatusFilterVal !== 'semua' && (v.status||'pertimbangan') !== vendorStatusFilterVal) return false;
+      if(vendorChosenOnly && !v.chosen) return false;
       if(term){
         const haystack = [v.name||'', v.notes||'', ...((v.contactLinks||[]).map(l=>l.url||''))].join(' ').toLowerCase();
         if(!haystack.includes(term)) return false;
@@ -2390,6 +2423,12 @@ document.getElementById('vendorCategoryFilter').addEventListener('change', e=>{
 });
 document.getElementById('vendorStatusFilter').addEventListener('change', e=>{
   vendorStatusFilterVal = e.target.value;
+  renderVendors();
+});
+document.getElementById('vendorChosenFilter').addEventListener('click', e=>{
+  vendorChosenOnly = !vendorChosenOnly;
+  e.currentTarget.classList.toggle('active', vendorChosenOnly);
+  e.currentTarget.setAttribute('aria-pressed', String(vendorChosenOnly));
   renderVendors();
 });
 document.getElementById('vendorSortSelect').addEventListener('change', e=>{
