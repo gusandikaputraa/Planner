@@ -802,6 +802,11 @@
     align-items:flex-start;justify-content:center;padding:40px 16px;overflow-y:auto;z-index:200;
   }
   .modal-overlay.show{display:flex;}
+  .backup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px;}
+  .backup-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line);}
+  .backup-item:last-child{border-bottom:none;}
+  .backup-item .b-time{font-size:13px;font-weight:600;color:var(--ink);}
+  .backup-item .b-meta{font-size:11.5px;color:var(--ink-soft);margin-top:2px;}
 
   /* ---------- payment tracker ---------- */
   .payment-card{
@@ -1072,6 +1077,13 @@
     <p class="section-title" style="font-size:17px;">Biaya per Kategori Vendor</p>
     <p class="section-sub">Dihitung dari vendor berstatus "Deal" atau yang ditandai dipilih di setiap kategori.</p>
     <div class="bar-list" id="categoryBars"></div>
+    <p class="section-title" style="font-size:17px;">Cadangan Data</p>
+    <p class="section-sub">Cadangan otomatis dibuat sebelum menyimpan (maks. tiap 15 menit, 80 terakhir disimpan) dan tidak memuat gambar. Untuk cadangan lengkap dengan gambar, gunakan Unduh.</p>
+    <div class="backup-actions">
+      <button class="add-btn ghost" id="backupDownloadBtn" type="button">⬇ Unduh Cadangan</button>
+      <button class="add-btn ghost" id="backupNowBtn" type="button">＋ Cadangkan Sekarang</button>
+      <button class="add-btn ghost" id="backupListBtn" type="button">🕘 Cadangan Otomatis</button>
+    </div>
   </section>
 
   <section class="view" id="view-vendor">
@@ -1361,6 +1373,15 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="backupModalOverlay">
+<div class="modal-card" style="max-width:480px;">
+<button class="modal-close" id="backupModalClose" type="button">✕</button>
+<p class="modal-title">Cadangan Otomatis</p>
+<p class="modal-sub">Pilih cadangan untuk memulihkan data. Data saat ini dicadangkan dulu sebelum dipulihkan.</p>
+<div class="modal-body" id="backupList"></div>
+</div>
+</div>
+
 <div class="modal-overlay" id="brosurViewOverlay">
   <div class="modal-card brosur-view-card">
     <button class="modal-close" id="brosurViewClose">✕</button>
@@ -1542,7 +1563,7 @@
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getDatabase, ref, set, onValue, onDisconnect, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getDatabase, ref, set, get, remove, onValue, onDisconnect, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAC_PleC7hGi54HfqxLLvAR-22bFLWN_-Y",
@@ -1670,14 +1691,279 @@ function stableStringify(obj){
   return JSON.stringify(obj);
 }
 
+/* ---------- Inti sinkron aman: data "rata" (path -> nilai) untuk diff per-bagian ---------- */
+function flattenState(obj, prefix, out){
+  out = out || {};
+  prefix = prefix || '';
+  if(Array.isArray(obj)){
+    obj.forEach(function(v,i){ flattenState(v, prefix ? prefix+'/'+i : String(i), out); });
+  } else if(obj !== null && typeof obj === 'object'){
+    Object.keys(obj).forEach(function(k){ flattenState(obj[k], prefix ? prefix+'/'+k : k, out); });
+  } else if(obj !== undefined && obj !== null && !(typeof obj === 'number' && !isFinite(obj))){
+    out[prefix] = obj;
+  }
+  return out;
+}
+function compactTree(n){
+  if(Array.isArray(n)) return n.filter(function(x){ return x !== undefined && x !== null; }).map(compactTree);
+  if(n && typeof n === 'object'){ Object.keys(n).forEach(function(k){ n[k] = compactTree(n[k]); }); }
+  return n;
+}
+function unflattenState(flat){
+  const root = {};
+  Object.keys(flat).forEach(function(path){
+    const keys = path.split('/');
+    let node = root;
+    for(let i = 0; i < keys.length - 1; i++){
+      const k = keys[i];
+      if(node[k] === undefined) node[k] = /^\d+$/.test(keys[i+1]) ? [] : {};
+      node = node[k];
+    }
+    node[keys[keys.length-1]] = flat[path];
+  });
+  return compactTree(root);
+}
+function diffFlat(base, cur){
+  const patch = {};
+  for(const k in cur){ if(base[k] !== cur[k]) patch[k] = cur[k]; }
+  for(const k in base){ if(!(k in cur)) patch[k] = null; }
+  return patch;
+}
+function getAtPath(tree, path){
+  let n = tree;
+  const keys = path.split('/');
+  for(let i = 0; i < keys.length; i++){
+    if(n === null || n === undefined) return undefined;
+    n = n[keys[i]];
+  }
+  return n;
+}
+// Firebase menolak update jika satu path adalah induk dari path lain (mis. field berubah
+// dari nilai biasa jadi objek). Kalau terjadi, tulis induknya saja dengan isi terbaru.
+function resolveOverlaps(patch, tree){
+  const parents = new Set();
+  Object.keys(patch).forEach(function(k){
+    const parts = k.split('/');
+    for(let i = 1; i < parts.length; i++){
+      const anc = parts.slice(0, i).join('/');
+      if(anc in patch){ parents.add(anc); delete patch[k]; break; }
+    }
+  });
+  parents.forEach(function(a){
+    const v = getAtPath(tree, a);
+    patch[a] = (v === undefined ? null : v);
+  });
+  return patch;
+}
+// Gabungkan perubahan lokal yang belum tersimpan ke data baru dari server.
+function rebaseOnto(incoming, baseFlat, localState){
+  const patch = diffFlat(baseFlat, flattenState(localState));
+  const flat = flattenState(incoming);
+  Object.keys(patch).forEach(function(k){
+    if(patch[k] === null) delete flat[k]; else flat[k] = patch[k];
+  });
+  return unflattenState(flat);
+}
+function countRecords(flat){
+  const c = {vendor:0, payment:0, expense:0, guest:0, task:0};
+  for(const k in flat){
+    if(!k.endsWith('/id')) continue;
+    if(/^vendors\/[^/]+\/\d+\/id$/.test(k)) c.vendor++;
+    else if(/^vendors\/[^/]+\/\d+\/payments\/\d+\/id$/.test(k)) c.payment++;
+    else if(/^expenses\/\d+\/id$/.test(k)) c.expense++;
+    else if(/^guests\/\d+\/id$/.test(k)) c.guest++;
+    else if(/^checklist\/\d+\/id$/.test(k)) c.task++;
+  }
+  return c;
+}
+const RECORD_LABELS = {vendor:'Vendor', payment:'Pembayaran', expense:'Pengeluaran lain', guest:'Tamu', task:'Checklist'};
+// Pengaman: kembalikan daftar jenis data yang akan berkurang drastis (>=3 item dan >=30%).
+function detectMassDelete(baseFlat, curFlat){
+  const a = countRecords(baseFlat), b = countRecords(curFlat);
+  const out = [];
+  Object.keys(a).forEach(function(k){
+    const drop = a[k] - b[k];
+    if(drop >= 3 && drop >= a[k] * 0.3) out.push(RECORD_LABELS[k] + ': ' + a[k] + ' \u2192 ' + b[k]);
+  });
+  return out;
+}
+// Cadangan otomatis tidak menyimpan gambar (base64) agar ringan.
+function slimFlat(flat){
+  const out = {};
+  for(const k in flat){
+    const v = flat[k];
+    out[k] = (typeof v === 'string' && v.length > 1500 && v.indexOf('data:') === 0) ? '[gambar]' : v;
+  }
+  return out;
+}
+
+const BACKUP_ROOT = 'wedding_planner_backups';
+const BACKUP_INDEX = 'wedding_planner_backups_index';
+const BACKUP_KEEP = 80;                 // jumlah cadangan otomatis yang disimpan
+const BACKUP_MIN_GAP = 15 * 60 * 1000;  // jarak minimal antar cadangan otomatis
+let baselineFlat = null;                // salinan "rata" isi server terakhir (path -> nilai)
+let lastBackupAt = 0;
+let guardBlocked = false;
+let skipGuardOnce = false;
+
+// Cadangan: salin isi (tanpa gambar) ke node terpisah, lalu rapikan yang lama.
+async function writeBackup(flat, reason){
+  lastBackupAt = Date.now();
+  const key = new Date().toISOString().replace(/[:.]/g, '-');
+  await set(ref(db, BACKUP_ROOT + '/' + key), unflattenState(slimFlat(flat)));
+  await set(ref(db, BACKUP_INDEX + '/' + key), {at: Date.now(), by: myName || '-', reason: reason || 'auto', counts: countRecords(flat)});
+  pruneBackups();
+}
+async function pruneBackups(){
+  try{
+    const snap = await get(ref(db, BACKUP_INDEX));
+    const keys = Object.keys(snap.val() || {}).sort();
+    const extra = keys.slice(0, Math.max(0, keys.length - BACKUP_KEEP));
+    for(const k of extra){
+      await remove(ref(db, BACKUP_ROOT + '/' + k));
+      await remove(ref(db, BACKUP_INDEX + '/' + k));
+    }
+  }catch(e){ console.warn('Gagal merapikan cadangan', e); }
+}
+
+// Simpan HANYA bagian yang berubah sejak data server terakhir yang kita terima.
+// Perangkat dengan data lama tidak lagi bisa menimpa seluruh database.
 async function saveToFirebase(){
-  if(!firebaseReady) return; // jangan pernah menimpa data sebelum load awal selesai
+  if(!firebaseReady || !baselineFlat) return; // jangan pernah menulis sebelum load awal selesai
+  const curFlat = flattenState(state);
+  const leafPatch = diffFlat(baselineFlat, curFlat);
+  if(!Object.keys(leafPatch).length){ hasPendingChanges = false; return; }
+
+  let forceBackup = false;
+  const risk = skipGuardOnce ? [] : detectMassDelete(baselineFlat, curFlat);
+  skipGuardOnce = false;
+  if(risk.length){
+    if(document.hidden){ guardBlocked = true; hasPendingChanges = true; return; }
+    const ok = confirm('\u26A0\uFE0F Perubahan ini akan MENGHAPUS banyak data:\n\n' + risk.join('\n') +
+      '\n\nLanjutkan menyimpan? Pilih Batal untuk membatalkan dan memuat ulang data dari server.');
+    if(!ok){ hasPendingChanges = false; location.reload(); return; }
+    forceBackup = true;
+  }
+
   showSync();
+  lastSavedSnapshot = stableStringify(state);
+  hasPendingChanges = false;
   try {
-    lastSavedSnapshot = stableStringify(state);
-    hasPendingChanges = false;
-    await set(dataRef, state);
+    if(forceBackup || Date.now() - lastBackupAt > BACKUP_MIN_GAP){
+      try{ await writeBackup(baselineFlat, forceBackup ? 'sebelum-hapus-banyak' : 'auto'); }
+      catch(e){ console.warn('Cadangan otomatis gagal', e); }
+    }
+    const writePatch = resolveOverlaps(Object.assign({}, leafPatch), state);
+    writePatch['_meta/updatedAt'] = Date.now();
+    writePatch['_meta/by'] = myName || '-';
+    await update(dataRef, writePatch);
+    Object.keys(leafPatch).forEach(function(k){
+      if(leafPatch[k] === null) delete baselineFlat[k]; else baselineFlat[k] = leafPatch[k];
+    });
   } catch(e) { console.error("Gagal sinkron ke Firebase", e); hasPendingChanges = true; }
+}
+document.addEventListener('visibilitychange', ()=>{
+  if(!document.hidden && guardBlocked){ guardBlocked = false; saveToFirebase(); }
+});
+
+/* ---------- Cadangan Data: unduh, cadangkan sekarang, daftar & pulihkan ---------- */
+function backupLabel(info){
+  try{ return new Date(info.at || 0).toLocaleString('id-ID', {day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'}); }
+  catch(e){ return String(info.at || ''); }
+}
+document.getElementById('backupDownloadBtn').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify(state)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'cadangan-wedding-planner-' + new Date().toISOString().slice(0,10) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 3000);
+});
+document.getElementById('backupNowBtn').addEventListener('click', async ()=>{
+  if(!firebaseReady){ alert('Data masih dimuat, tunggu sebentar.'); return; }
+  const btn = document.getElementById('backupNowBtn');
+  btn.disabled = true;
+  try{
+    await writeBackup(flattenState(state), 'manual');
+    alert('Cadangan berhasil dibuat.');
+  }catch(e){
+    alert('Gagal membuat cadangan: ' + (e && e.message ? e.message : e) + '\n\nKemungkinan aturan database belum mengizinkan penulisan ke ' + BACKUP_ROOT + '.');
+  }
+  btn.disabled = false;
+});
+document.getElementById('backupModalClose').addEventListener('click', ()=> document.getElementById('backupModalOverlay').classList.remove('show'));
+document.getElementById('backupListBtn').addEventListener('click', async ()=>{
+  const ov = document.getElementById('backupModalOverlay');
+  const list = document.getElementById('backupList');
+  ov.classList.add('show');
+  list.textContent = 'Memuat...';
+  try{
+    const snap = await get(ref(db, BACKUP_INDEX));
+    const v = snap.val() || {};
+    const keys = Object.keys(v).sort().reverse();
+    list.textContent = '';
+    if(!keys.length){ list.textContent = 'Belum ada cadangan otomatis. Cadangan pertama dibuat saat Anda menyimpan perubahan.'; return; }
+    keys.forEach(k=>{
+      const info = v[k] || {}, c = info.counts || {};
+      const row = document.createElement('div'); row.className = 'backup-item';
+      const left = document.createElement('div');
+      const t = document.createElement('div'); t.className = 'b-time'; t.textContent = backupLabel(info);
+      const m = document.createElement('div'); m.className = 'b-meta';
+      m.textContent = (c.vendor||0) + ' vendor \u00B7 ' + (c.payment||0) + ' pembayaran \u00B7 ' + (c.expense||0) + ' pengeluaran \u00B7 ' + (c.guest||0) + ' tamu \u00B7 ' + (info.by || '-');
+      left.appendChild(t); left.appendChild(m);
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'add-btn ghost'; b.textContent = 'Pulihkan';
+      b.addEventListener('click', ()=> restoreBackup(k, info));
+      row.appendChild(left); row.appendChild(b);
+      list.appendChild(row);
+    });
+  }catch(e){
+    list.textContent = 'Gagal memuat daftar cadangan: ' + (e && e.message ? e.message : e);
+  }
+});
+async function restoreBackup(key, info){
+  if(!firebaseReady) return;
+  if(!confirm('Pulihkan data ke cadangan ' + backupLabel(info) + '?\n\nData saat ini dicadangkan dulu, jadi pemulihan ini bisa dibatalkan lewat daftar cadangan.')) return;
+  try{
+    const snap = await get(ref(db, BACKUP_ROOT + '/' + key));
+    const tree = snap.val();
+    if(!tree) throw new Error('Isi cadangan kosong.');
+    const curFlat = flattenState(state);
+    await writeBackup(curFlat, 'sebelum-pulih');
+    const bFlat = flattenState(tree);
+    // Gambar tidak ada di cadangan: pakai gambar saat ini hanya jika itemnya sama (id cocok).
+    Object.keys(bFlat).forEach(k=>{
+      if(bFlat[k] !== '[gambar]') return;
+      const idKey = k.slice(0, k.lastIndexOf('/')) + '/id';
+      if(typeof curFlat[k] === 'string' && bFlat[idKey] !== undefined && bFlat[idKey] === curFlat[idKey]) bFlat[k] = curFlat[k];
+      else delete bFlat[k];
+    });
+    state = unflattenState(bFlat);
+    if(!state.vendors) state.vendors = {};
+    if(!state.checklist) state.checklist = [];
+    if(!state.guests) state.guests = [];
+    if(!state.guestGroups || !state.guestGroups.length) state.guestGroups = [...DEFAULT_GUEST_GROUPS];
+    if(!state.hiddenCategories) state.hiddenCategories = [];
+    if(!Array.isArray(state.hiddenPaymentCats)) state.hiddenPaymentCats = [];
+    if(!state.vendorSubGroups) state.vendorSubGroups = {};
+    if(!Array.isArray(state.expenses)) state.expenses = [];
+    Object.keys(state.vendors).forEach(cat=>{
+      if(!state.vendorSubGroups[cat]) state.vendorSubGroups[cat] = [];
+      state.vendors[cat].forEach(v=>{
+        if(v.subGroup === undefined) v.subGroup = '';
+        if(!v.packages) v.packages = [{id:uid(), name:'1', price:0, qty:1, includes:'', chosen:true, brosur:null}];
+        if(!v.payments) v.payments = [];
+        if(!v.contactLinks) v.contactLinks = [];
+      });
+    });
+    skipGuardOnce = true;
+    updateUIFromState();
+    await saveToFirebase();
+    document.getElementById('backupModalOverlay').classList.remove('show');
+    alert('Data berhasil dipulihkan.');
+  }catch(e){
+    alert('Gagal memulihkan: ' + (e && e.message ? e.message : e));
+  }
 }
 
 document.getElementById('manualSaveBtn').addEventListener('click', async ()=>{
@@ -1706,6 +1992,7 @@ document.getElementById('manualSaveBtn').addEventListener('click', async ()=>{
 
 onValue(dataRef, (snapshot) => {
   const data = snapshot.val();
+  if(data && data._meta !== undefined) delete data._meta;  // penanda internal, bukan bagian state
   let duplicateIdsFixed = false;
   if (data) {
     // Kalau data yang masuk persis sama dengan yang baru saja kita simpan sendiri,
@@ -1717,7 +2004,11 @@ onValue(dataRef, (snapshot) => {
       return;
     }
 
-    state = data;
+    // Ada perubahan lokal yang belum tersimpan? Gabungkan ke data baru dari server, jangan dibuang.
+    const serverFlat = flattenState(data);
+    if(hasPendingChanges && baselineFlat){ state = rebaseOnto(data, baselineFlat, state); }
+    else { state = data; }
+    baselineFlat = serverFlat;
     if(!state.vendors) state.vendors = {};
     if(!state.checklist) state.checklist = [];
     if(!state.guests) state.guests = [];
@@ -1781,6 +2072,7 @@ onValue(dataRef, (snapshot) => {
     updateUIFromState();
   } else if (isInitialLoad) {
     // Jalankan default jika database kosong
+    baselineFlat = {};
     DEFAULT_CATEGORIES.forEach(c => state.vendors[c] = []);
     state.guestGroups = [...DEFAULT_GUEST_GROUPS];
     state.hiddenCategories = [];
