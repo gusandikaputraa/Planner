@@ -812,6 +812,17 @@
     align-items:flex-start;justify-content:center;padding:40px 16px;overflow-y:auto;z-index:200;
   }
   .modal-overlay.show{display:flex;}
+  .amt-max-btn{
+    margin-top:7px;font-family:'Inter',sans-serif;font-size:12px;font-weight:600;
+    border:1px dashed var(--gold);background:var(--gold-soft);color:var(--ink);
+    padding:6px 14px;border-radius:16px;cursor:pointer;transition:all .15s ease;
+  }
+  .amt-max-btn:hover{background:var(--gold);color:#fff;border-style:solid;}
+  .exp-opt{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:14px;cursor:pointer;}
+  .exp-opt:last-child{border-bottom:none;}
+  .exp-opt input{width:18px;height:18px;accent-color:var(--gold);flex:none;}
+  .exp-opt.sub{padding-left:28px;font-size:13px;color:var(--ink-soft);}
+  .exp-opt small{display:block;font-size:11.5px;color:var(--ink-soft);font-weight:400;}
   .backup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px;}
   .backup-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line);}
   .backup-item:last-child{border-bottom:none;}
@@ -1088,9 +1099,10 @@
     <p class="section-title" style="font-size:17px;">Biaya per Kategori Vendor</p>
     <p class="section-sub">Dihitung dari vendor berstatus "Deal" atau yang ditandai dipilih di setiap kategori.</p>
     <div class="bar-list" id="categoryBars"></div>
-    <p class="section-title" style="font-size:17px;">Cadangan Data</p>
-    <p class="section-sub">Cadangan otomatis dibuat sebelum menyimpan (maks. tiap 15 menit, 80 terakhir disimpan) dan tidak memuat gambar. Untuk cadangan lengkap dengan gambar, gunakan Unduh.</p>
+    <p class="section-title" style="font-size:17px;">Laporan &amp; Cadangan Data</p>
+    <p class="section-sub">Ekspor seluruh data ke laporan PDF. Cadangan otomatis dibuat sebelum menyimpan (maks. tiap 15 menit, 80 terakhir disimpan) dan tidak memuat gambar. Untuk cadangan lengkap dengan gambar, gunakan Unduh.</p>
     <div class="backup-actions">
+      <button class="add-btn" id="exportPdfBtn" type="button">📄 Ekspor Laporan PDF</button>
       <button class="add-btn ghost" id="backupDownloadBtn" type="button">⬇ Unduh Cadangan</button>
       <button class="add-btn ghost" id="backupNowBtn" type="button">＋ Cadangkan Sekarang</button>
       <button class="add-btn ghost" id="backupListBtn" type="button">🕘 Cadangan Otomatis</button>
@@ -1341,6 +1353,7 @@
       <div class="mfield">
         <label>Jumlah Pembayaran <span class="req">*</span></label>
         <input type="text" inputmode="numeric" id="pAmount" placeholder="Rp 0">
+        <button class="amt-max-btn" id="pAmtMax" type="button" style="display:none;"></button>
       </div>
       <div class="mfield">
         <label>Tanggal</label>
@@ -1390,6 +1403,28 @@
 <p class="modal-title">Cadangan Otomatis</p>
 <p class="modal-sub">Pilih cadangan untuk memulihkan data. Data saat ini dicadangkan dulu sebelum dipulihkan.</p>
 <div class="modal-body" id="backupList"></div>
+</div>
+</div>
+
+<div class="modal-overlay" id="exportModalOverlay">
+<div class="modal-card" style="max-width:440px;">
+<button class="modal-close" id="exportModalClose" type="button">✕</button>
+<div style="text-align:center;"><span class="modal-badge">📄 LAPORAN PDF</span></div>
+<p class="modal-title">Ekspor ke PDF</p>
+<p class="modal-sub">Pilih bagian yang ingin dimasukkan ke laporan.</p>
+<div class="modal-body">
+  <label class="exp-opt"><input type="checkbox" id="expSummary" checked>Ringkasan anggaran &amp; per kategori</label>
+  <label class="exp-opt"><input type="checkbox" id="expVendors" checked>Rincian vendor &amp; paket</label>
+  <label class="exp-opt sub"><input type="checkbox" id="expVendorsAll" checked><span>Sertakan vendor yang belum dipilih<small>Matikan agar laporan lebih ringkas.</small></span></label>
+  <label class="exp-opt"><input type="checkbox" id="expPayments" checked>Pembayaran &amp; pengeluaran lain</label>
+  <label class="exp-opt"><input type="checkbox" id="expChecklist" checked>Checklist</label>
+  <label class="exp-opt"><input type="checkbox" id="expGuests" checked>Daftar tamu</label>
+  <label class="exp-opt"><input type="checkbox" id="expReceipts" checked><span>Lampiran gambar bukti pembayaran<small>Ukuran file PDF jadi lebih besar.</small></span></label>
+</div>
+<div class="modal-footer">
+  <button class="add-btn ghost" id="exportModalCancel" type="button">Batal</button>
+  <button class="add-btn" id="exportRunBtn" type="button">📄 Buat PDF</button>
+</div>
 </div>
 </div>
 
@@ -1509,6 +1544,7 @@
         <div class="mfield">
           <label>Jumlah <span class="req">*</span></label>
           <input type="text" inputmode="numeric" id="rcAmount" placeholder="Rp 0">
+          <button class="amt-max-btn" id="rcAmtMax" type="button" style="display:none;"></button>
         </div>
         <div class="mfield">
           <label>Tanggal</label>
@@ -2001,6 +2037,481 @@ async function restoreBackup(key, info){
     alert('Gagal memulihkan: ' + (e && e.message ? e.message : e));
   }
 }
+
+/* ---------- Laporan PDF (jsPDF + autoTable) ---------- */
+function pdfBuildReport(JsPDF, S, opts, meta){
+  opts = Object.assign({summary:true, vendors:true, vendorsAll:true, payments:true, checklist:true, guests:true, receipts:true}, opts || {});
+  meta = Object.assign({title:'Grahasta Asrama', eyebrow:'Catatan Tugek'}, meta || {});
+  S = S || {};
+  const vendorsMap = S.vendors || {};
+  const cats = Object.keys(vendorsMap);
+  const C = {ink:[27,46,40], soft:[59,78,71], paper:[250,247,242], line:[228,222,210], gold:[180,146,63], goldSoft:[239,227,197],
+             sage:[143,160,147], sageSoft:[229,234,227], sageDark:[63,107,84], danger:[180,84,74], white:[255,255,255], mute:[120,134,126]};
+  const STATUS = {pertimbangan:'Pertimbangan', dihubungi:'Dihubungi', deal:'Deal', ditolak:'Ditolak'};
+  const PAYST = {belum:'Belum bayar', dp:'DP / Sebagian', lunas:'Lunas'};
+  const CONTACT = {wa:'WhatsApp', ig:'Instagram', gdrive:'Google Drive', web:'Website', lainnya:'Lainnya'};
+
+  // ----- perhitungan (sama dengan aplikasi) -----
+  const pkgTotal = p => (Number(p.price)||0) * Math.max(1, Number(p.qty)||1);
+  const vendorPrice = v => {
+    if(!v.packages || !v.packages.length) return 0;
+    const ch = v.packages.filter(x=>x.chosen);
+    return ch.length ? ch.reduce((s,x)=>s+pkgTotal(x),0) : pkgTotal(v.packages[0]);
+  };
+  const vendorPaid = v => (v.payments||[]).reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const vendorRemaining = v => v.paidOff ? 0 : Math.max(0, vendorPrice(v) - vendorPaid(v));
+  const vendorPayStatus = v => {
+    if(v.paidOff) return 'lunas';
+    const t = vendorPrice(v), p = vendorPaid(v);
+    if(p <= 0) return 'belum';
+    return (t > 0 && p >= t) ? 'lunas' : 'dp';
+  };
+  const categorySpent = cat => {
+    const list = vendorsMap[cat] || [];
+    const ch = list.filter(v=>v.chosen);
+    if(ch.length) return ch.reduce((s,v)=>s+vendorPrice(v),0);
+    const deal = list.find(v=>v.status === 'deal');
+    return deal ? vendorPrice(deal) : 0;
+  };
+  const chosenAll = [];
+  cats.forEach(cat => (vendorsMap[cat]||[]).forEach(v=>{ if(v.chosen) chosenAll.push({cat, v}); }));
+  const expenses = Array.isArray(S.expenses) ? S.expenses : [];
+  const otherTotal = expenses.reduce((s,e)=>s+(Number(e.amount)||0),0);
+  const estVendors = cats.reduce((s,c)=>s+categorySpent(c),0);
+  const totalSpent = estVendors + otherTotal;
+  const budget = Number(S.totalBudget)||0;
+  const paidVendors = chosenAll.reduce((s,x)=>s+vendorPaid(x.v),0);
+  const totalPaid = paidVendors + otherTotal;
+  const outstanding = chosenAll.reduce((s,x)=>s+vendorRemaining(x.v),0);
+  const checklist = Array.isArray(S.checklist) ? S.checklist : [];
+  const doneCount = checklist.filter(t=>t.done).length;
+  const guests = Array.isArray(S.guests) ? S.guests : [];
+  const guestPax = guests.reduce((s,g)=>s+(Number(g.jumlah)||0),0);
+  const guestHadir = guests.filter(g=>g.konfirmasi === 'hadir');
+  const guestHadirPax = guestHadir.reduce((s,g)=>s+(Number(g.jumlah)||0),0);
+  const totalVendorCount = cats.reduce((s,c)=>s+(vendorsMap[c]||[]).length,0);
+
+  // ----- format -----
+  const rp = n => 'Rp ' + (Math.round(Number(n)||0)).toLocaleString('id-ID');
+  const fmtDate = iso => {
+    if(!iso) return '-';
+    const d = new Date(String(iso).length <= 10 ? iso + 'T00:00:00' : iso);
+    return isNaN(d) ? '-' : d.toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric'});
+  };
+  const fmtLong = iso => {
+    if(!iso) return '';
+    const d = new Date(iso + 'T00:00:00');
+    return isNaN(d) ? '' : d.toLocaleDateString('id-ID', {day:'numeric', month:'long', year:'numeric'});
+  };
+  const spaced = t => String(t).toUpperCase().split(' ').map(w=>w.split('').join(' ')).join('    ');
+  const clip = (t, n) => { t = String(t||''); return t.length > n ? t.slice(0, n-1) + '\u2026' : t; };
+  const todayISO = (()=>{ const d = new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); })();
+
+  // ----- dokumen -----
+  const doc = new JsPDF({unit:'mm', format:'a4', orientation:'portrait'});
+  const PW = 210, PH = 297, M = 16, TOP = 24, BOT = 20, CW = PW - 2*M;
+  let Y = TOP;
+  const font = (f, st, size, col) => { doc.setFont(f, st); doc.setFontSize(size); doc.setTextColor.apply(doc, col || C.ink); };
+  const fill = c => doc.setFillColor.apply(doc, c);
+  const stroke = (c, w) => { doc.setDrawColor.apply(doc, c); doc.setLineWidth(w); };
+  const newPage = () => { doc.addPage(); Y = TOP; };
+  const ensure = h => { if(Y + h > PH - BOT) newPage(); };
+
+  // ===== Sampul =====
+  fill(C.paper); doc.rect(0, 0, PW, PH, 'F');
+  stroke(C.gold, 0.7); doc.rect(11, 11, PW-22, PH-22);
+  stroke(C.gold, 0.2); doc.rect(14, 14, PW-28, PH-28);
+  const diamond = (cx, cy, r) => { fill(C.gold); doc.triangle(cx, cy-r, cx+r, cy, cx, cy+r, 'F'); doc.triangle(cx, cy-r, cx-r, cy, cx, cy+r, 'F'); };
+  [[14,14],[PW-14,14],[14,PH-14],[PW-14,PH-14]].forEach(p=>diamond(p[0], p[1], 2.2));
+  font('helvetica','normal',8.5,C.gold); doc.text(spaced(meta.eyebrow), PW/2, 62, {align:'center'});
+  diamond(PW/2, 72, 1.6);
+  stroke(C.gold, 0.3); doc.line(PW/2-38, 72, PW/2-5, 72); doc.line(PW/2+5, 72, PW/2+38, 72);
+  font('times','bolditalic',38,C.ink);
+  const titleLines = doc.splitTextToSize(meta.title, CW-20);
+  doc.text(titleLines, PW/2, 100, {align:'center'});
+  let cy = 100 + (titleLines.length-1)*14 + 16;
+  font('helvetica','normal',10,C.soft); doc.text(spaced('Laporan Anggaran Pernikahan'), PW/2, cy, {align:'center'});
+  cy += 14;
+  if(S.weddingDate){
+    font('times','normal',17,C.gold); doc.text(fmtLong(S.weddingDate), PW/2, cy, {align:'center'});
+    cy += 8;
+  }
+  // tiga angka kunci
+  const kx = M + 10, kw = (CW - 20) / 3, ky = 190;
+  stroke(C.line, 0.3); doc.line(kx, ky-8, kx + 3*kw, ky-8); doc.line(kx, ky+24, kx + 3*kw, ky+24);
+  [['ANGGARAN', rp(budget)], ['ESTIMASI', rp(totalSpent)], ['TERBAYAR', rp(totalPaid)]].forEach((k,i)=>{
+    const cx = kx + kw*i + kw/2;
+    font('helvetica','normal',7,C.mute); doc.text(spaced(k[0]), cx, ky+1, {align:'center'});
+    font('times','bold',14,C.ink); doc.text(k[1], cx, ky+11, {align:'center'});
+    if(i > 0){ stroke(C.line, 0.3); doc.line(kx + kw*i, ky-3, kx + kw*i, ky+19); }
+  });
+  font('helvetica','normal',8,C.mute);
+  doc.text('Dibuat pada ' + fmtLong(todayISO), PW/2, PH-30, {align:'center'});
+
+  // ===== util tampilan =====
+  const sectionHeader = (no, title, sub) => {
+    newPage();
+    font('helvetica','bold',8,C.gold); doc.text(spaced('Bagian ' + no), M, Y);
+    font('times','bold',22,C.ink); doc.text(title, M, Y + 9);
+    stroke(C.gold, 0.8); doc.line(M, Y + 12.5, M + 18, Y + 12.5);
+    Y += 19;
+    if(sub){ font('helvetica','normal',8.5,C.mute); doc.text(sub, M, Y); Y += 7; }
+    else Y += 2;
+  };
+  const subHeader = (text, right) => {
+    ensure(36);
+    fill(C.goldSoft); doc.roundedRect(M, Y, CW, 8, 1.5, 1.5, 'F');
+    fill(C.gold); doc.rect(M, Y+1.2, 1.2, 5.6, 'F');
+    font('times','bold',11.5,C.ink); doc.text(text, M+4, Y+5.5);
+    if(right){ font('helvetica','normal',8,C.soft); doc.text(right, M+CW-3, Y+5.4, {align:'right'}); }
+    Y += 11;
+  };
+  const note = text => { ensure(10); font('helvetica','italic',8.5,C.mute); doc.text(text, M, Y+3); Y += 9; };
+  const tbl = o => {
+    doc.autoTable(Object.assign({
+      startY: Y, margin:{left:M, right:M, top:TOP, bottom:BOT}, theme:'grid',
+      styles:{font:'helvetica', fontSize:8.5, cellPadding:{top:2.1,bottom:2.1,left:2.4,right:2.4}, lineColor:C.line, lineWidth:0.15, textColor:C.ink, valign:'middle', overflow:'linebreak'},
+      headStyles:{fillColor:C.ink, textColor:C.paper, fontStyle:'bold', fontSize:7.8},
+      alternateRowStyles:{fillColor:[252,250,246]},
+      footStyles:{fillColor:C.goldSoft, textColor:C.ink, fontStyle:'bold', fontSize:8},
+      showFoot:'lastPage', rowPageBreak:'avoid'
+    }, o));
+    Y = doc.lastAutoTable.finalY + 7;
+  };
+  const bar = (x, y, w, h, frac, col) => {
+    fill(C.sageSoft); doc.roundedRect(x, y, w, h, h/2, h/2, 'F');
+    const fw = Math.max(0, Math.min(1, frac)) * w;
+    if(fw > h*0.6){ fill(col); doc.roundedRect(x, y, fw, h, h/2, h/2, 'F'); }
+  };
+  const card = (x, y, w, h, label, value, sub, valCol) => {
+    fill(C.white); stroke(C.line, 0.25); doc.roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
+    fill(C.gold); doc.roundedRect(x, y+3, 1, h-6, 0.5, 0.5, 'F');
+    font('helvetica','bold',6.6,C.mute); doc.text(spaced(label), x+5, y+6.2);
+    font('times','bold',14.5,valCol || C.ink); doc.text(value, x+5, y+14.2);
+    if(sub){ font('helvetica','normal',7.4,C.soft); doc.text(sub, x+5, y+19.6); }
+  };
+
+  // ===== 1. Ringkasan =====
+  let sectionNo = 0;
+  if(opts.summary){
+    sectionHeader(++sectionNo, 'Ringkasan Anggaran', 'Estimasi biaya dan realisasi pembayaran');
+    const cw = (CW - 10) / 3, ch = 22, gap = 4;
+    const pctSpent = budget ? Math.round(totalSpent/budget*100) + '% dari anggaran' : '';
+    const pctPaid = totalSpent ? Math.round(totalPaid/totalSpent*100) + '% dari estimasi' : '';
+    const sisaBudget = budget - totalSpent;
+    const cardsArr = [
+      ['Total Anggaran', rp(budget), '', C.ink],
+      ['Estimasi Terpakai', rp(totalSpent), pctSpent, C.gold],
+      ['Sisa Anggaran', rp(sisaBudget), sisaBudget < 0 ? 'Melebihi anggaran' : '', sisaBudget < 0 ? C.danger : C.ink],
+      ['Total Terbayar', rp(totalPaid), pctPaid, C.sageDark],
+      ['Sisa Harus Dibayar', rp(outstanding), 'Vendor terpilih', outstanding > 0 ? C.danger : C.ink],
+      ['Pengeluaran Lain', rp(otherTotal), expenses.length + ' catatan', C.ink],
+      ['Vendor Terpilih', chosenAll.length + ' / ' + totalVendorCount, 'dari semua vendor', C.ink],
+      ['Checklist Selesai', doneCount + ' / ' + checklist.length, '', C.ink],
+      ['Tamu', guests.length + ' undangan', guestHadir.length + ' hadir \u00B7 ' + guestPax + ' pax', C.ink]
+    ];
+    cardsArr.forEach((c,i)=>{
+      card(M + (i%3)*(cw+gap), Y + Math.floor(i/3)*(ch+gap), cw, ch, c[0], c[1], c[2], c[3]);
+    });
+    Y += 3*ch + 2*gap + 7;
+    // dua bar progres
+    const barRow = (label, frac, right, col) => {
+      font('helvetica','bold',8,C.soft); doc.text(label, M, Y);
+      font('helvetica','normal',8,C.mute); doc.text(right, M+CW, Y, {align:'right'});
+      bar(M, Y+2.2, CW, 3.2, frac, col); Y += 11;
+    };
+    barRow('Penggunaan anggaran', budget ? totalSpent/budget : 0, rp(totalSpent) + ' dari ' + rp(budget), C.gold);
+    barRow('Realisasi pembayaran', totalSpent ? totalPaid/totalSpent : 0, rp(totalPaid) + ' dari ' + rp(totalSpent), C.sageDark);
+    Y += 2;
+
+    // rincian per kategori
+    subHeader('Rincian per Kategori', 'Vendor terpilih / berstatus deal');
+    const body = [];
+    let tEst = 0, tPaid = 0, tRem = 0;
+    cats.forEach(cat=>{
+      const list = vendorsMap[cat] || [];
+      const est = categorySpent(cat);
+      if(est === 0 && list.length === 0) return;
+      const chosen = list.filter(v=>v.chosen);
+      const paid = chosen.reduce((s,v)=>s+vendorPaid(v),0);
+      const rem = chosen.reduce((s,v)=>s+vendorRemaining(v),0);
+      tEst += est; tPaid += paid; tRem += rem;
+      const nm = chosen.map(v=>v.name||'Tanpa nama');
+      const nmTxt = !nm.length ? '-' : (nm.length <= 2 ? nm.join(', ') : nm.slice(0,2).join(', ') + ' +' + (nm.length-2) + ' lainnya');
+      body.push([cat, nmTxt, rp(est), rp(paid), rp(rem), {content:'', pct: est ? paid/est : 0}]);
+    });
+    if(otherTotal > 0){
+      tEst += otherTotal; tPaid += otherTotal;
+      body.push(['Pengeluaran Lain', expenses.length + ' catatan', rp(otherTotal), rp(otherTotal), rp(0), {content:'', pct:1}]);
+    }
+    tbl({
+      head:[['Kategori','Vendor','Estimasi','Terbayar','Sisa','Progres']],
+      body: body.length ? body : [[{content:'Belum ada data vendor.', colSpan:6, styles:{halign:'center', textColor:C.mute}}]],
+      foot: body.length ? [['TOTAL','', rp(tEst), rp(tPaid), rp(tRem), '']] : undefined,
+      columnStyles:{0:{cellWidth:33, fontStyle:'bold'}, 1:{cellWidth:38, fontSize:7.8, textColor:C.soft}, 2:{halign:'right', cellWidth:28}, 3:{halign:'right', cellWidth:28}, 4:{halign:'right', cellWidth:28}, 5:{cellWidth:23}},
+      didDrawCell: d => {
+        if(d.section === 'body' && d.column.index === 5 && d.cell.raw && typeof d.cell.raw.pct === 'number'){
+          bar(d.cell.x + 2, d.cell.y + d.cell.height/2 - 1.2, d.cell.width - 4, 2.4, d.cell.raw.pct, C.sageDark);
+        }
+      }
+    });
+  }
+
+  // ===== 2. Rincian vendor =====
+  if(opts.vendors){
+    sectionHeader(++sectionNo, 'Rincian Vendor', opts.vendorsAll ? 'Semua vendor beserta paket; vendor terpilih ditandai' : 'Vendor terpilih beserta paket');
+    let any = false;
+    cats.forEach(cat=>{
+      let list = (vendorsMap[cat] || []).slice();
+      if(!opts.vendorsAll) list = list.filter(v=>v.chosen);
+      if(!list.length) return;
+      any = true;
+      list.sort((a,b)=> (b.chosen?1:0) - (a.chosen?1:0));
+      const chosen = list.filter(v=>v.chosen);
+      const est = categorySpent(cat);
+      subHeader(cat, list.length + ' vendor \u00B7 ' + chosen.length + ' terpilih');
+      const body = [];
+      list.forEach(v=>{
+        const price = vendorPrice(v), paid = vendorPaid(v);
+        const nameTxt = (v.name || 'Tanpa nama') + (v.subGroup ? '   (' + v.subGroup + ')' : '');
+        const stTxt = v.chosen ? PAYST[vendorPayStatus(v)] : (STATUS[v.status || 'pertimbangan'] || '');
+        const vs = v.chosen
+          ? {fontStyle:'bold', fillColor:C.goldSoft}
+          : {fontStyle:'bold', fillColor:C.sageSoft, textColor:C.soft};
+        body.push([
+          {content: nameTxt, styles: vs},
+          {content:'', styles: vs},
+          {content:'', styles: vs},
+          {content: rp(price), styles: Object.assign({halign:'right'}, vs)},
+          {content: v.chosen ? rp(paid) : '', styles: Object.assign({halign:'right'}, vs)},
+          {content: stTxt, styles: Object.assign({halign:'center', fontSize:7.5}, vs)}
+        ]);
+        (v.packages||[]).forEach((p, idx)=>{
+          const pst = p.chosen ? {fontStyle:'bold'} : {textColor:C.mute};
+          body.push([
+            {content: (p.chosen ? '\u2022 ' : '   ') + 'Paket ' + (p.name || (idx+1)) + (p.includes ? ' \u2013 ' + clip(String(p.includes).replace(/\s+/g,' ').trim(), 150) : ''), styles: Object.assign({fontSize:7.8}, pst)},
+            {content: String(Math.max(1, Number(p.qty)||1)), styles: Object.assign({halign:'center', fontSize:7.8}, pst)},
+            {content: rp(p.price), styles: Object.assign({halign:'right', fontSize:7.8}, pst)},
+            {content: rp(pkgTotal(p)), styles: Object.assign({halign:'right', fontSize:7.8}, pst)},
+            {content:'', styles:{}},
+            {content: p.chosen ? 'Dipilih' : '', styles: Object.assign({halign:'center', fontSize:7.2}, pst)}
+          ]);
+        });
+        const extra = [];
+        if(Number(v.rating) > 0) extra.push('Rating ' + v.rating + '/5');
+        const links = (v.contactLinks||[]).filter(l=>l && l.url).map(l=> ((l.type === 'lainnya' && l.label) ? l.label : (CONTACT[l.type] || 'Kontak')) + ': ' + clip(String(l.url).replace(/^https?:\/\//,''), 48));
+        if(links.length) extra.push('Kontak \u2013 ' + links.join('; '));
+        if(v.notes && String(v.notes).trim()) extra.push('Catatan \u2013 ' + clip(String(v.notes).trim().replace(/\n{2,}/g, '\n'), 400));
+        if(extra.length) body.push([{content: extra.join('   |   '), colSpan:6, styles:{fontStyle:'italic', fontSize:7.3, textColor:C.soft, fillColor:C.paper}}]);
+      });
+      tbl({
+        head:[['Vendor / Paket','Qty','Harga','Total','Terbayar','Status']],
+        body, foot:[[{content:'Subtotal ' + cat, colSpan:3}, rp(est), rp(chosen.reduce((s,v)=>s+vendorPaid(v),0)), '']],
+        columnStyles:{0:{cellWidth:60}, 1:{cellWidth:11}, 2:{cellWidth:26, halign:'right'}, 3:{cellWidth:26, halign:'right'}, 4:{cellWidth:26, halign:'right'}, 5:{cellWidth:29}},
+        alternateRowStyles:{fillColor:C.white}, rowPageBreak:'auto'
+      });
+    });
+    if(!any) note('Belum ada vendor.');
+  }
+
+  // ===== 3. Pembayaran =====
+  const allPays = [];
+  cats.forEach(cat=> (vendorsMap[cat]||[]).forEach(v=> (v.payments||[]).forEach(p=> allPays.push({cat, v, p}))));
+  if(opts.payments){
+    sectionHeader(++sectionNo, 'Pembayaran', 'Status per vendor, riwayat, dan pengeluaran lain');
+    subHeader('Status Pembayaran per Vendor', chosenAll.length + ' vendor terpilih');
+    if(chosenAll.length){
+      let sT = 0, sP = 0, sR = 0;
+      const body = chosenAll.map(({cat,v})=>{
+        const t = vendorPrice(v), p = vendorPaid(v), r = vendorRemaining(v);
+        sT += t; sP += p; sR += r;
+        const st = vendorPayStatus(v);
+        const stCol = st === 'lunas' ? C.sageDark : (st === 'dp' ? C.gold : C.danger);
+        return [v.name || 'Tanpa nama', cat, rp(t), rp(p), rp(r), {content: PAYST[st] + (v.paidOff ? ' *' : ''), styles:{textColor:stCol, fontStyle:'bold', fontSize:7.8}}];
+      });
+      tbl({
+        head:[['Vendor','Kategori','Total','Terbayar','Sisa','Status']], body,
+        foot:[['TOTAL','', rp(sT), rp(sP), rp(sR), '']],
+        columnStyles:{0:{cellWidth:36, fontStyle:'bold'}, 1:{cellWidth:28, fontSize:7.8, textColor:C.soft}, 2:{halign:'right', cellWidth:29}, 3:{halign:'right', cellWidth:29}, 4:{halign:'right', cellWidth:29}, 5:{cellWidth:27}}
+      });
+      if(chosenAll.some(x=>x.v.paidOff)){ Y -= 4; font('helvetica','italic',7.5,C.mute); doc.text('* ditandai lunas manual (mis. diskon / pembulatan)', M, Y); Y += 7; }
+    } else note('Belum ada vendor terpilih.');
+
+    subHeader('Riwayat Pembayaran Vendor', allPays.length + ' catatan');
+    if(allPays.length){
+      allPays.sort((a,b)=> String(a.p.date||'').localeCompare(String(b.p.date||'')));
+      const pkgName = (v,p) => { const k = (v.packages||[]).findIndex(x=>x.id === p.packageId); return k >= 0 ? 'Paket ' + ((v.packages[k].name) || (k+1)) : ''; };
+      const sum = allPays.reduce((s,x)=>s+(Number(x.p.amount)||0),0);
+      tbl({
+        head:[['No','Tanggal','Vendor','Paket','Catatan','Jumlah','Nota']],
+        body: allPays.map((x,i)=>[String(i+1), fmtDate(x.p.date), x.v.name || 'Tanpa nama', pkgName(x.v,x.p) || '-', x.p.note || '-', rp(x.p.amount), x.p.receipt ? 'Ada' : '-']),
+        foot:[[{content:'TOTAL', colSpan:5}, rp(sum), '']],
+        columnStyles:{0:{cellWidth:9, halign:'center'}, 1:{cellWidth:24}, 2:{cellWidth:38, fontStyle:'bold'}, 3:{cellWidth:18}, 4:{cellWidth:'auto'}, 5:{cellWidth:27, halign:'right'}, 6:{cellWidth:12, halign:'center'}}
+      });
+    } else note('Belum ada pembayaran tercatat.');
+
+    subHeader('Pengeluaran Lain', 'Di luar vendor');
+    if(expenses.length){
+      const ex = expenses.slice().sort((a,b)=> String(a.date||'').localeCompare(String(b.date||'')));
+      tbl({
+        head:[['No','Tanggal','Catatan','Jumlah','Nota']],
+        body: ex.map((e,i)=>[String(i+1), fmtDate(e.date), e.note || '-', rp(e.amount), e.receipt ? 'Ada' : '-']),
+        foot:[[{content:'TOTAL', colSpan:3}, rp(otherTotal), '']],
+        columnStyles:{0:{cellWidth:9, halign:'center'}, 1:{cellWidth:28}, 2:{cellWidth:'auto'}, 3:{cellWidth:32, halign:'right'}, 4:{cellWidth:14, halign:'center'}}
+      });
+    } else note('Belum ada pengeluaran lain.');
+  }
+
+  // ===== 4. Checklist =====
+  if(opts.checklist){
+    sectionHeader(++sectionNo, 'Checklist', doneCount + ' dari ' + checklist.length + ' tugas selesai');
+    if(checklist.length){
+      bar(M, Y, CW, 3.2, doneCount/checklist.length, C.sageDark); Y += 10;
+      const rows = checklist.slice().sort((a,b)=>{
+        if(!!a.done !== !!b.done) return a.done ? 1 : -1;
+        return String(a.due||'9999').localeCompare(String(b.due||'9999'));
+      });
+      tbl({
+        head:[['No','Tugas','Tenggat','Prioritas','Status']],
+        body: rows.map((t,i)=>{
+          const late = !t.done && t.due && t.due < todayISO;
+          const stTxt = t.done ? 'Selesai' : (late ? 'Terlambat' : 'Belum');
+          const stCol = t.done ? C.sageDark : (late ? C.danger : C.soft);
+          return [String(i+1), {content: t.title || '-', styles: t.done ? {textColor:C.mute} : {fontStyle:'bold'}}, fmtDate(t.due), t.priority === 'tinggi' ? 'Tinggi' : 'Normal', {content: stTxt, styles:{textColor:stCol, fontStyle:'bold', fontSize:7.8}}];
+        }),
+        columnStyles:{0:{cellWidth:10, halign:'center'}, 1:{cellWidth:'auto'}, 2:{cellWidth:28}, 3:{cellWidth:22}, 4:{cellWidth:24}}
+      });
+    } else note('Belum ada tugas.');
+  }
+
+  // ===== 5. Tamu =====
+  if(opts.guests){
+    sectionHeader(++sectionNo, 'Daftar Tamu', guests.length + ' undangan \u00B7 ' + guestHadir.length + ' konfirmasi hadir \u00B7 ' + guestPax + ' pax (hadir: ' + guestHadirPax + ' pax)');
+    if(guests.length){
+      const groups = {};
+      guests.forEach(g=>{ const k = g.kelompok || 'Tanpa kelompok'; (groups[k] = groups[k] || {n:0, hadir:0, pax:0, sudah:0}); const o = groups[k]; o.n++; o.pax += Number(g.jumlah)||0; if(g.konfirmasi === 'hadir') o.hadir++; if(g.undangan === 'sudah') o.sudah++; });
+      subHeader('Ringkasan per Kelompok');
+      tbl({
+        head:[['Kelompok','Undangan','Sudah diundang','Hadir','Pax']],
+        body: Object.keys(groups).map(k=>[k, String(groups[k].n), String(groups[k].sudah), String(groups[k].hadir), String(groups[k].pax)]),
+        foot:[['TOTAL', String(guests.length), String(guests.filter(g=>g.undangan === 'sudah').length), String(guestHadir.length), String(guestPax)]],
+        columnStyles:{0:{fontStyle:'bold'}, 1:{halign:'center'}, 2:{halign:'center'}, 3:{halign:'center'}, 4:{halign:'center'}}
+      });
+      subHeader('Daftar Tamu');
+      const KONF = {belum:'Belum', hadir:'Hadir', tidak:'Tidak'};
+      tbl({
+        head:[['No','Nama','WA','Kelompok','Undangan','Konfirmasi','Pax']],
+        body: guests.map((g,i)=>{
+          const kc = g.konfirmasi === 'hadir' ? C.sageDark : (g.konfirmasi === 'tidak' ? C.danger : C.soft);
+          return [String(i+1), {content: g.name || '-', styles:{fontStyle:'bold'}}, g.phone || '-', g.kelompok || '-', g.undangan === 'sudah' ? 'Sudah' : 'Belum', {content: KONF[g.konfirmasi] || 'Belum', styles:{textColor:kc, fontStyle:'bold'}}, String(Number(g.jumlah)||0)];
+        }),
+        columnStyles:{0:{cellWidth:9, halign:'center'}, 1:{cellWidth:'auto'}, 2:{cellWidth:28}, 3:{cellWidth:32}, 4:{cellWidth:20, halign:'center'}, 5:{cellWidth:22, halign:'center'}, 6:{cellWidth:12, halign:'center'}}
+      });
+    } else note('Belum ada tamu.');
+  }
+
+  // ===== 6. Lampiran nota =====
+  if(opts.receipts){
+    const imgs = [];
+    allPays.forEach(x=>{ if(x.p.receipt) imgs.push({img:x.p.receipt, who:x.v.name || 'Vendor', date:x.p.date, amount:x.p.amount, note:x.p.note}); });
+    expenses.forEach(e=>{ if(e.receipt) imgs.push({img:e.receipt, who:'Pengeluaran Lain', date:e.date, amount:e.amount, note:e.note}); });
+    if(imgs.length){
+      imgs.sort((a,b)=> String(a.date||'').localeCompare(String(b.date||'')));
+      sectionHeader(++sectionNo, 'Lampiran Bukti Pembayaran', imgs.length + ' gambar nota / bukti transfer');
+      const gap = 6, cw = (CW - 2*gap)/3, boxH = 62, rowH = boxH + 16;
+      imgs.forEach((it, i)=>{
+        const col = i % 3;
+        if(col === 0) ensure(rowH);
+        const x = M + col*(cw+gap), y = Y;
+        fill(C.white); stroke(C.line, 0.25); doc.roundedRect(x, y, cw, boxH, 1.8, 1.8, 'FD');
+        try{
+          const fmt = /^data:image\/png/i.test(it.img) ? 'PNG' : 'JPEG';
+          const pr = doc.getImageProperties(it.img);
+          const sc = Math.min((cw-4)/pr.width, (boxH-4)/pr.height);
+          const w = pr.width*sc, h = pr.height*sc;
+          doc.addImage(it.img, fmt, x + (cw-w)/2, y + (boxH-h)/2, w, h, undefined, 'FAST');
+        }catch(e){
+          font('helvetica','italic',7.5,C.mute); doc.text('Gambar tidak dapat ditampilkan', x+cw/2, y+boxH/2, {align:'center'});
+        }
+        font('helvetica','bold',7.6,C.ink); doc.text(clip(it.who, 30), x+1, y+boxH+4.6);
+        font('helvetica','normal',7.2,C.soft); doc.text(fmtDate(it.date) + '  \u00B7  ' + rp(it.amount), x+1, y+boxH+8.8);
+        if(it.note){ font('helvetica','italic',6.8,C.mute); doc.text(clip(it.note, 38), x+1, y+boxH+12.6); }
+        if(col === 2 || i === imgs.length-1) Y += rowH;
+      });
+    }
+  }
+
+  // ===== header & footer halaman isi =====
+  const total = doc.getNumberOfPages();
+  for(let i = 2; i <= total; i++){
+    doc.setPage(i);
+    stroke(C.gold, 0.5); doc.line(M, 14, PW-M, 14);
+    font('times','italic',9,C.gold); doc.text(meta.title, M, 11.5);
+    font('helvetica','normal',7,C.mute); doc.text(spaced('Laporan Anggaran'), PW-M, 11.5, {align:'right'});
+    stroke(C.line, 0.3); doc.line(M, PH-13, PW-M, PH-13);
+    font('helvetica','normal',7.4,C.mute);
+    doc.text(meta.title + (S.weddingDate ? '  \u00B7  ' + fmtLong(S.weddingDate) : ''), M, PH-8.5);
+    doc.text('Halaman ' + i + ' dari ' + total, PW-M, PH-8.5, {align:'right'});
+  }
+  doc.setProperties({title: meta.title + ' - Laporan Anggaran Pernikahan', subject:'Laporan Anggaran', creator: meta.title});
+  return doc;
+}
+
+const PDF_LIB_SOURCES = [
+  ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js', 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js']
+];
+function loadScriptUrl(src){
+  return new Promise((resolve, reject)=>{
+    const el = document.createElement('script');
+    el.src = src; el.async = true;
+    el.onload = resolve;
+    el.onerror = ()=> { el.remove(); reject(new Error('Gagal memuat ' + src)); };
+    document.head.appendChild(el);
+  });
+}
+async function loadFirstWorking(urls){
+  let lastErr = null;
+  for(const u of urls){
+    try{ await loadScriptUrl(u); return; }catch(e){ lastErr = e; }
+  }
+  throw lastErr || new Error('Gagal memuat pustaka PDF.');
+}
+async function loadPdfLibs(){
+  if(!(window.jspdf && window.jspdf.jsPDF)) await loadFirstWorking(PDF_LIB_SOURCES[0]);
+  if(!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable)) await loadFirstWorking(PDF_LIB_SOURCES[1]);
+}
+function exportModalClose(){ document.getElementById('exportModalOverlay').classList.remove('show'); }
+document.getElementById('exportPdfBtn').addEventListener('click', ()=> document.getElementById('exportModalOverlay').classList.add('show'));
+document.getElementById('exportModalClose').addEventListener('click', exportModalClose);
+document.getElementById('exportModalCancel').addEventListener('click', exportModalClose);
+document.getElementById('exportModalOverlay').addEventListener('click', e=>{ if(e.target.id === 'exportModalOverlay') exportModalClose(); });
+document.getElementById('expVendors').addEventListener('change', e=>{
+  const sub = document.getElementById('expVendorsAll');
+  sub.disabled = !e.target.checked;
+  sub.closest('.exp-opt').style.opacity = e.target.checked ? '' : '0.45';
+});
+document.getElementById('exportRunBtn').addEventListener('click', async ()=>{
+  const chk = id => document.getElementById(id).checked;
+  const o = {summary:chk('expSummary'), vendors:chk('expVendors'), vendorsAll:chk('expVendorsAll'), payments:chk('expPayments'),
+             checklist:chk('expChecklist'), guests:chk('expGuests'), receipts:chk('expReceipts')};
+  if(!(o.summary || o.vendors || o.payments || o.checklist || o.guests)){ alert('Pilih minimal satu bagian laporan.'); return; }
+  const btn = document.getElementById('exportRunBtn');
+  btn.disabled = true; btn.textContent = '\u23F3 Menyiapkan...';
+  try{
+    await loadPdfLibs();
+    await new Promise(r=> setTimeout(r, 40));   // beri waktu layar memperbarui tombol
+    const h1 = document.querySelector('header h1'), eb = document.querySelector('header .eyebrow');
+    const doc = pdfBuildReport(window.jspdf.jsPDF, state, o, {title: h1 ? h1.textContent.trim() : undefined, eyebrow: eb ? eb.textContent.trim() : undefined});
+    doc.save('Laporan-Anggaran-' + localISODate() + '.pdf');
+    exportModalClose();
+    showCopyToast('\u2713 Laporan PDF dibuat');
+  }catch(e){
+    console.error(e);
+    alert('Gagal membuat PDF: ' + (e && e.message ? e.message : e) + '\n\nPastikan perangkat tersambung internet (pustaka PDF dimuat dari internet), lalu coba lagi.');
+  }
+  btn.disabled = false; btn.textContent = '\uD83D\uDCC4 Buat PDF';
+});
 
 document.getElementById('manualSaveBtn').addEventListener('click', async ()=>{
   const btn = document.getElementById('manualSaveBtn');
@@ -3501,6 +4012,7 @@ function rcBuildPkgs(){
   const t = document.getElementById('rcTarget').value;
   const v = t.indexOf('v:') === 0 ? findVendorById(t.slice(2)) : null;
   pmFillPkgSelect('rcPkg', 'rcPkgWrap', v, '');
+  rcUpdateMax();
 }
 document.getElementById('rcTarget').addEventListener('change', rcBuildPkgs);
 
@@ -4606,6 +5118,48 @@ function pmFillPkgSelect(selId, wrapId, v, selected){
   wrap.style.display = '';
 }
 
+// Harga maksimal yang masuk akal untuk dibayar: sisa harga vendor, dan bila paket dipilih, sisa harga paket itu.
+function pmMaxAmount(v, pkgId, excludePayId){
+  if(!v) return 0;
+  const pays = (v.payments || []).filter(p=>p.id !== excludePayId);
+  const paidAll = pays.reduce((s,p)=> s + (Number(p.amount)||0), 0);
+  let max = Math.max(0, vendorPrice(v) - paidAll);
+  if(pkgId){
+    const pkg = (v.packages || []).find(x=>x.id === pkgId);
+    if(pkg){
+      const paidPkg = pays.filter(p=>p.packageId === pkgId).reduce((s,p)=> s + (Number(p.amount)||0), 0);
+      max = Math.min(max, Math.max(0, pkgTotal(pkg) - paidPkg));
+    }
+  }
+  return max;
+}
+function pmUpdateMaxBtn(btnId, v, pkgId, excludePayId){
+  const b = document.getElementById(btnId);
+  const max = pmMaxAmount(v, pkgId, excludePayId);
+  if(!v || max <= 0){ b.style.display = 'none'; b.dataset.max = '0'; return; }
+  b.dataset.max = String(max);
+  b.textContent = '\u2191 Isi harga maks ' + formatRp(max);
+  b.style.display = '';
+}
+function pmApplyMax(btnId, inputId){
+  const max = Number(document.getElementById(btnId).dataset.max) || 0;
+  if(!max) return;
+  const inp = document.getElementById(inputId);
+  inp.dataset.raw = String(max);
+  inp.value = formatRupiahInput(max);
+}
+function rcUpdateMax(){
+  const t = document.getElementById('rcTarget').value;
+  const v = t.indexOf('v:') === 0 ? findVendorById(t.slice(2)) : null;
+  pmUpdateMaxBtn('rcAmtMax', v, document.getElementById('rcPkg').value, null);
+}
+document.getElementById('pAmtMax').addEventListener('click', ()=> pmApplyMax('pAmtMax', 'pAmount'));
+document.getElementById('rcAmtMax').addEventListener('click', ()=> pmApplyMax('rcAmtMax', 'rcAmount'));
+document.getElementById('pPkg').addEventListener('change', ()=>{
+  pmUpdateMaxBtn('pAmtMax', findVendorById(payingVendorId), document.getElementById('pPkg').value, editingPaymentId);
+});
+document.getElementById('rcPkg').addEventListener('change', rcUpdateMax);
+
 document.getElementById('pmSearch').addEventListener('input', e=>{ pmSearchTerm = e.target.value; renderPayments(); });
 document.getElementById('pmCategoryFilter').addEventListener('change', e=>{ pmCategoryFilterVal = e.target.value; renderPayments(); });
 document.getElementById('pmStatusFilter').addEventListener('change', e=>{ pmStatusFilterVal = e.target.value; renderPayments(); });
@@ -4681,6 +5235,7 @@ function openPaymentModal(vendorId, paymentId){
   document.getElementById('pDate').value = pay ? (pay.date || '') : new Date().toISOString().slice(0,10);
   document.getElementById('pNote').value = pay ? (pay.note || '') : '';
   pmFillPkgSelect('pPkg', 'pPkgWrap', v, pay ? (pay.packageId || '') : '');
+  pmUpdateMaxBtn('pAmtMax', v, pay ? (pay.packageId || '') : '', editingPaymentId);
   pReceiptDraft = (pay && pay.receipt) ? pay.receipt : null;
   document.getElementById('pReceiptWrap').style.display = '';
   pUpdateReceiptUI();
