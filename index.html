@@ -72,9 +72,13 @@
     object-fit:contain;
     margin-left:10px;
   }
+  .save-wrap{flex:none;display:flex;align-items:center;gap:6px;margin-right:10px;}
+  .save-info{text-align:right;font-size:9.5px;line-height:1.25;color:var(--ink-soft);max-width:104px;}
+  .save-info span{display:block;}
+  .save-info .si-warn{color:#B4532A;font-weight:700;}
   .tabs-row .save-btn-manual{
     flex:none;
-    margin-right:10px;
+    margin-right:0;
     padding:4px 10px;
     font-size:11px;
   }
@@ -501,6 +505,12 @@
   .vcard.chosen{border:1.5px solid var(--gold);background:linear-gradient(180deg,var(--gold-soft) 0%, var(--card) 60px);}
   .vcard.dragging{opacity:0.4;}
   .vcard-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+  .vcard-toggle{background:none;border:none;color:var(--ink-soft);cursor:pointer;font-size:14px;padding:2px 4px;line-height:1;flex-shrink:0;transition:transform .15s;}
+  .vcard.v-min .vcard-toggle{transform:rotate(-90deg);}
+  .v-min-sum{display:none;font-size:11px;color:var(--ink-soft);white-space:nowrap;align-self:center;}
+  .vcard.v-min .v-min-sum{display:inline;}
+  .vcard.v-min > :not(.vcard-top){display:none;}
+  .vcard.v-min{padding-top:10px;padding-bottom:10px;}
   .drag-handle{
     cursor:grab;color:var(--ink-soft);font-size:15px;padding:2px 5px;
     touch-action:none;user-select:none;flex-shrink:0;line-height:1;border-radius:5px;
@@ -837,6 +847,7 @@
   .payment-cat-heading{font-family:'Fraunces',serif;font-size:15px;font-weight:500;margin:22px 0 10px;color:var(--ink-soft);}
   .payment-cat-heading:first-child{margin-top:0;}
   .payment-card-top{cursor:pointer;}
+  .pm-lunas-row{margin:10px 0 0;}
   .pm-chev{display:inline-block;font-size:13px;color:var(--ink-soft);margin-right:8px;transition:transform .15s;}
   .pm-min-sum{display:none;font-family:'Inter',sans-serif;font-size:12px;font-weight:500;color:var(--ink-soft);margin-left:8px;}
   .payment-card.pm-min .pm-chev{transform:rotate(-90deg);}
@@ -1024,7 +1035,7 @@
       <button data-view="checklist">Checklist</button>
       <button data-view="guests">Tamu</button>
     </nav>
-    <button class="save-btn-manual" id="manualSaveBtn" disabled>⏳</button>
+    <div class="save-wrap"><div class="save-info" id="saveInfo"></div><button class="save-btn-manual" id="manualSaveBtn" disabled>⏳</button></div>
   </div>
   <div class="presence-bar" id="presenceBar"></div>
   <div class="presence-warning" id="presenceWarning"></div>
@@ -1507,6 +1518,10 @@
           <label>Catatan</label>
           <input type="text" id="rcNote" placeholder="mis. DP katering">
         </div>
+        <div class="mfield" id="rcAttachWrap" style="display:none;">
+          <label>Foto nota (opsional)</label>
+          <button class="add-btn ghost small" id="rcAttachBtn" type="button">📎 Lampirkan foto nota</button>
+        </div>
       </div>
       <div class="rc-error" id="rcError" style="display:none;">
         <p id="rcErrorText"></p>
@@ -1629,6 +1644,7 @@ let pmCategoryFilterVal = 'semua';
 let pmStatusFilterVal = 'semua';
 let pmSortVal = 'default';
 let pmCollapsedVendors = new Set();   // id vendor yang kartunya sedang dilipat
+let vendorMinCards = new Set();     // id vendor yang kartunya sedang dilipat (menu Vendor)
 let collapsedSubgroups = new Set(); // key = "kategori||namaSubKelompok"
 const PAYMENT_STATUS_LABELS = {belum:'Belum Bayar', dp:'DP / Sebagian', lunas:'Lunas'};
 let editingTaskId = null;
@@ -1640,6 +1656,7 @@ let firebaseReady = false; // true setelah data pertama kali selesai dimuat dari
 let saveTimer = null;
 let lastSavedSnapshot = null;
 let hasPendingChanges = false;
+let lastSavedAt = null;   // waktu terakhir data tersimpan di server (ms)
 const IDLE_SAVE_DELAY = 60 * 1000; // simpan otomatis setelah idle 1 menit
 
 function showSync(){
@@ -1648,9 +1665,27 @@ function showSync(){
   setTimeout(()=>el.classList.remove('show'), 1500);
 }
 
+function fmtSaveTime(ts){
+  try{ return new Date(ts).toLocaleString('id-ID', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}).replace(',', ''); }
+  catch(e){ return ''; }
+}
+let _saveInfoHtml = null;
+function updateSaveInfo(){
+  const el = document.getElementById('saveInfo');
+  if(!el) return;
+  let html = lastSavedAt
+    ? '<span class="si-time">Disimpan ' + fmtSaveTime(lastSavedAt) + '</span>'
+    : '<span class="si-time">Belum ada simpan</span>';
+  if(hasPendingChanges) html += '<span class="si-warn">\u26A0 Belum disimpan</span>';
+  if(html !== _saveInfoHtml){ _saveInfoHtml = html; el.innerHTML = html; }
+}
+setInterval(updateSaveInfo, 1000);
+updateSaveInfo();
+
 function scheduleSave(){
   if(!firebaseReady) return; // jangan simpan apa pun sebelum data awal selesai dimuat
   hasPendingChanges = true;
+  updateSaveInfo();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveToFirebase, IDLE_SAVE_DELAY);
 }
@@ -1857,10 +1892,11 @@ async function saveToFirebase(){
     writePatch['_meta/updatedAt'] = Date.now();
     writePatch['_meta/by'] = myName || '-';
     await update(dataRef, writePatch);
+    lastSavedAt = Date.now(); updateSaveInfo();
     Object.keys(leafPatch).forEach(function(k){
       if(leafPatch[k] === null) delete baselineFlat[k]; else baselineFlat[k] = leafPatch[k];
     });
-  } catch(e) { console.error("Gagal sinkron ke Firebase", e); hasPendingChanges = true; }
+  } catch(e) { console.error("Gagal sinkron ke Firebase", e); hasPendingChanges = true; updateSaveInfo(); }
 }
 document.addEventListener('visibilitychange', ()=>{
   if(!document.hidden && guardBlocked){ guardBlocked = false; saveToFirebase(); }
@@ -1992,7 +2028,11 @@ document.getElementById('manualSaveBtn').addEventListener('click', async ()=>{
 
 onValue(dataRef, (snapshot) => {
   const data = snapshot.val();
-  if(data && data._meta !== undefined) delete data._meta;  // penanda internal, bukan bagian state
+  if(data && data._meta !== undefined){
+    if(data._meta && Number(data._meta.updatedAt)) lastSavedAt = Math.max(lastSavedAt || 0, Number(data._meta.updatedAt));
+    delete data._meta;  // penanda internal, bukan bagian state
+    updateSaveInfo();
+  }
   let duplicateIdsFixed = false;
   if (data) {
     // Kalau data yang masuk persis sama dengan yang baru saja kita simpan sendiri,
@@ -2300,9 +2340,11 @@ function vendorPaid(v){
   return (v.payments||[]).reduce((s,p)=> s + (Number(p.amount)||0), 0);
 }
 function vendorRemaining(v){
+  if(v.paidOff) return 0;   // ditandai lunas manual (mis. diskon / pembulatan)
   return Math.max(0, vendorPrice(v) - vendorPaid(v));
 }
 function vendorPaymentStatus(v){
+  if(v.paidOff) return 'lunas';
   const total = vendorPrice(v);
   const paid = vendorPaid(v);
   if(paid<=0) return 'belum';
@@ -2504,6 +2546,7 @@ function goToVendorCard(vendorId){
     scheduleSave();
   }
   collapsedSubgroups.delete(cat + '||' + (v.subGroup || ''));
+  vendorMinCards.delete(v.id);
   if(vendorCategoryFilterVal !== 'semua' && vendorCategoryFilterVal !== cat) vendorCategoryFilterVal = cat;
   vendorStatusFilterVal = 'semua';
   document.getElementById('vendorStatusFilter').value = 'semua';
@@ -2677,6 +2720,7 @@ function renderVendors(){
       return true;
     });
     list = sortVendorList(list);
+    const allMinV = fullList.length > 0 && fullList.every(v=>vendorMinCards.has(v.id));
 
     const block = document.createElement('div');
     block.className = 'cat-block';
@@ -2684,6 +2728,7 @@ function renderVendors(){
       <div class="cat-head">
         <h3>${escapeHtml(cat)} <span class="count">${fullList.length}</span></h3>
         <div class="cat-head-actions">
+          <button class="cat-hide-btn" data-cat-action="collapse" data-cat="${escapeAttr(cat)}" type="button">${allMinV ? '▸ Buka Semua' : '▾ Lipat Semua'}</button>
           <button class="cat-hide-btn" data-cat-action="copyfrom" data-cat="${escapeAttr(cat)}" type="button">📋 Salin dari…</button>
           <button class="cat-hide-btn" data-cat-action="rename" data-cat="${escapeAttr(cat)}" type="button">✎ Ganti Nama</button>
           <button class="cat-hide-btn" data-cat-action="hide" data-cat="${escapeAttr(cat)}" type="button">🙈 Sembunyikan</button>
@@ -2859,13 +2904,15 @@ function renderSubGroupBlock(cat, groupName, vendors, isUngrouped){
 
 function renderVendorCard(cat, v){
   const el = document.createElement('div');
-  el.className = 'vcard' + (v.chosen ? ' chosen' : '');
+  el.className = 'vcard' + (v.chosen ? ' chosen' : '') + (vendorMinCards.has(v.id) ? ' v-min' : '');
   el.dataset.vendorId = v.id;
   el.dataset.cat = cat;
   el.innerHTML = `
     <div class="vcard-top">
       <span class="drag-handle" title="Geser untuk urutkan">⠿⠿</span>
+      <button class="vcard-toggle" type="button" data-action="togglecard" title="Lipat / buka kartu">▾</button>
       <input class="vname" value="${escapeAttr(v.name)}" placeholder="Nama vendor" data-field="name">
+      <span class="v-min-sum">${v.chosen ? '✓ ' : ''}${escapeHtml(STATUS_LABELS[v.status||'pertimbangan'] || '')}</span>
       <button class="del-x">✕</button>
     </div>
     <select class="vsub-select" data-field="subgroup">
@@ -2897,6 +2944,10 @@ function renderVendorCard(cat, v){
   `;
 
   el.querySelector('[data-field="name"]').addEventListener('input', e=>{ v.name = e.target.value; scheduleSave(); });
+  el.querySelector('[data-action="togglecard"]').addEventListener('click', ()=>{
+    if(vendorMinCards.has(v.id)) vendorMinCards.delete(v.id); else vendorMinCards.add(v.id);
+    el.classList.toggle('v-min', vendorMinCards.has(v.id));
+  });
   const subSel = el.querySelector('[data-field="subgroup"]');
   subSel.addEventListener('change', e=>{
     const val = e.target.value;
@@ -3487,6 +3538,9 @@ function rcPrepareForm(ai, preview){
     info.style.display = 'none';
     warn.style.display = 'none';
   }
+  // Mode isi manual: sediakan tombol lampirkan foto nota sejak awal (mode baca gambar sudah punya gambar).
+  $('rcAttachWrap').style.display = ai ? 'none' : '';
+  $('rcAttachBtn').textContent = (preview || rcStoredImg) ? '🔄 Ganti foto nota' : '📎 Lampirkan foto nota';
 }
 
 function openReceiptModal(mode){
@@ -3670,6 +3724,16 @@ document.getElementById('receiptModalClose').addEventListener('click', closeRece
 document.getElementById('rcBtnCancel').addEventListener('click', closeReceiptModal);
 document.getElementById('receiptModalOverlay').addEventListener('click', e=>{ if(e.target.id === 'receiptModalOverlay') closeReceiptModal(); });
 document.getElementById('rcPickBtn').addEventListener('click', ()=> document.getElementById('rcFile').click());
+document.getElementById('rcAttachBtn').addEventListener('click', ()=>{
+  const run = rcRun;
+  pickReceiptImage(img=>{
+    if(run !== rcRun) return;   // modal sudah ditutup / dibuka ulang
+    rcStoredImg = img;
+    document.getElementById('rcPreview').src = img;
+    document.getElementById('rcPreviewWrap').style.display = '';
+    document.getElementById('rcAttachBtn').textContent = '🔄 Ganti foto nota';
+  });
+});
 document.getElementById('rcFile').addEventListener('change', e=>{
   const f = e.target.files && e.target.files[0];
   e.target.value = '';
@@ -3909,6 +3973,14 @@ function escapeHtml(s){ return (s||'').replace(/[&<>]/g, c=>({'&':'&amp;','<':'&
 function escapeAttr(s){ return escapeHtml(s).replace(/"/g,'&quot;'); }
 
 document.getElementById('vendorCategories').addEventListener('click', e=>{
+  const collapseBtn = e.target.closest('button[data-cat-action="collapse"]');
+  if(collapseBtn){
+    const ids = (state.vendors[collapseBtn.dataset.cat] || []).map(x=>x.id);
+    const allMin = ids.length > 0 && ids.every(id=>vendorMinCards.has(id));
+    ids.forEach(id=>{ if(allMin) vendorMinCards.delete(id); else vendorMinCards.add(id); });
+    renderVendors();
+    return;
+  }
   const copyFromBtn = e.target.closest('button[data-cat-action="copyfrom"]');
   if(copyFromBtn){
     openCopyModal({mode:'from', cat: copyFromBtn.dataset.cat});
@@ -4346,7 +4418,7 @@ function renderPayments(){
       const total = vendorPrice(v);
       const paid = vendorPaid(v);
       const remaining = vendorRemaining(v);
-      const pct = total>0 ? Math.min(100,(paid/total)*100) : 0;
+      const pct = v.paidOff ? 100 : (total>0 ? Math.min(100,(paid/total)*100) : 0);
       const status = vendorPaymentStatus(v);
       const payments = (v.payments||[]).slice().sort((a,b)=> new Date(b.date||0) - new Date(a.date||0));
       html += `
@@ -4361,6 +4433,7 @@ function renderPayments(){
             <div><div class="amt-label">Terbayar</div><div class="amt-value" style="color:var(--sage);">${formatRp(paid)}</div></div>
             <div><div class="amt-label">Sisa</div><div class="amt-value" style="color:${remaining>0?'var(--danger)':'var(--ink)'};">${formatRp(remaining)}</div></div>
           </div>
+          ${(v.paidOff || (status !== 'lunas' && total > 0)) ? `<div class="pm-lunas-row"><button class="cat-hide-btn" data-action="toggle-lunas" type="button">${v.paidOff ? '↺ Batalkan Lunas' : '✓ Tandai Lunas'}</button></div>` : ''}
           <button class="payment-toggle-btn" data-action="toggle-history" type="button">Lihat riwayat pembayaran (${payments.length}) ▾</button>
           <div class="payment-history" id="hist-${v.id}">
             ${pmPkgSummaryHtml(v)}
@@ -4388,6 +4461,20 @@ function renderPayments(){
   wrap.querySelectorAll('[data-action="toggle-history"]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       btn.closest('.payment-card').querySelector('.payment-history').classList.toggle('open');
+    });
+  });
+  wrap.querySelectorAll('[data-action="toggle-lunas"]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const v = findVendorById(btn.closest('.payment-card').dataset.vendor);
+      if(!v) return;
+      if(v.paidOff){
+        delete v.paidOff;
+      } else {
+        const rem = vendorRemaining(v);
+        if(rem > 0 && !confirm('Tandai ' + (v.name || 'vendor ini') + ' sebagai LUNAS?\n\nSisa ' + formatRp(rem) + ' akan dianggap sudah beres (mis. karena diskon atau pembulatan). Pembayaran yang sudah tercatat tidak berubah.')) return;
+        v.paidOff = true;
+      }
+      scheduleSave(); renderPayments(); renderDashboard();
     });
   });
   wrap.querySelectorAll('[data-action="add-payment"]').forEach(btn=>{
@@ -4595,7 +4682,7 @@ function openPaymentModal(vendorId, paymentId){
   document.getElementById('pNote').value = pay ? (pay.note || '') : '';
   pmFillPkgSelect('pPkg', 'pPkgWrap', v, pay ? (pay.packageId || '') : '');
   pReceiptDraft = (pay && pay.receipt) ? pay.receipt : null;
-  document.getElementById('pReceiptWrap').style.display = pay ? '' : 'none';
+  document.getElementById('pReceiptWrap').style.display = '';
   pUpdateReceiptUI();
   document.getElementById('paymentModalOverlay').classList.add('show');
   if(!pay) amountInput.focus();
@@ -4634,6 +4721,7 @@ document.getElementById('paymentModalSubmit').addEventListener('click', ()=>{
   } else {
     const newPay = {id:uid(), amount, date, note};
     if(pPkgId) newPay.packageId = pPkgId;
+    if(pReceiptDraft) newPay.receipt = pReceiptDraft;
     v.payments.push(newPay);
   }
   scheduleSave();
