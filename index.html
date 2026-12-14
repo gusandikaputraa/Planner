@@ -2041,7 +2041,7 @@ async function restoreBackup(key, info){
 /* ---------- Laporan PDF (jsPDF + autoTable) ---------- */
 function pdfBuildReport(JsPDF, S, opts, meta){
   opts = Object.assign({summary:true, vendors:true, vendorsAll:true, payments:true, checklist:true, guests:true, receipts:true}, opts || {});
-  meta = Object.assign({title:'Grahasta Asrama', eyebrow:'Catatan Tugek'}, meta || {});
+  meta = Object.assign({title:'Grahasta Asrama', eyebrow:'Catatan Tugek', couple:['Ida Bagus Andika Putra Anom, S.Kel.', 'Ida Ayu Sri Krisna Dewi, SE']}, meta || {});
   S = S || {};
   const vendorsMap = S.vendors || {};
   const cats = Object.keys(vendorsMap);
@@ -2059,6 +2059,8 @@ function pdfBuildReport(JsPDF, S, opts, meta){
     return ch.length ? ch.reduce((s,x)=>s+pkgTotal(x),0) : pkgTotal(v.packages[0]);
   };
   const vendorPaid = v => (v.payments||[]).reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const pkgPaid = (v, p) => (v.payments||[]).filter(y=>y.packageId && y.packageId === p.id).reduce((t,y)=>t+(Number(y.amount)||0),0);
+  const pkgPaidTxt = (v, p) => { const n = pkgPaid(v, p); return (p.chosen || n > 0) ? rp(n) : ''; };
   const vendorRemaining = v => v.paidOff ? 0 : Math.max(0, vendorPrice(v) - vendorPaid(v));
   const vendorPayStatus = v => {
     if(v.paidOff) return 'lunas';
@@ -2135,6 +2137,12 @@ function pdfBuildReport(JsPDF, S, opts, meta){
   if(S.weddingDate){
     font('times','normal',17,C.gold); doc.text(fmtLong(S.weddingDate), PW/2, cy, {align:'center'});
     cy += 8;
+  }
+  if(meta.couple && meta.couple.length){
+    cy += 6;
+    font('times','bold',13,C.ink); doc.text(meta.couple[0], PW/2, cy, {align:'center'});
+    font('times','italic',11,C.gold); doc.text('&', PW/2, cy+7, {align:'center'});
+    font('times','bold',13,C.ink); doc.text(meta.couple[1], PW/2, cy+14, {align:'center'});
   }
   // tiga angka kunci
   const kx = M + 10, kw = (CW - 20) / 3, ky = 190;
@@ -2293,10 +2301,15 @@ function pdfBuildReport(JsPDF, S, opts, meta){
             {content: String(Math.max(1, Number(p.qty)||1)), styles: Object.assign({halign:'center', fontSize:7.8}, pst)},
             {content: rp(p.price), styles: Object.assign({halign:'right', fontSize:7.8}, pst)},
             {content: rp(pkgTotal(p)), styles: Object.assign({halign:'right', fontSize:7.8}, pst)},
-            {content:'', styles:{}},
+            {content: pkgPaidTxt(v, p), styles: Object.assign({halign:'right', fontSize:7.8}, pst)},
             {content: p.chosen ? 'Dipilih' : '', styles: Object.assign({halign:'center', fontSize:7.2}, pst)}
           ]);
         });
+        const generalPaid = (v.payments||[]).filter(y=> !y.packageId || !(v.packages||[]).some(x=>x.id === y.packageId)).reduce((t,y)=>t+(Number(y.amount)||0),0);
+        if(v.chosen && generalPaid > 0 && (v.packages||[]).length) body.push([
+          {content:'   Pembayaran umum (tanpa paket)', styles:{fontSize:7.8, textColor:C.mute}}, {content:'', styles:{}}, {content:'', styles:{}}, {content:'', styles:{}},
+          {content: rp(generalPaid), styles:{halign:'right', fontSize:7.8, textColor:C.mute}}, {content:'', styles:{}}
+        ]);
         const extra = [];
         if(Number(v.rating) > 0) extra.push('Rating ' + v.rating + '/5');
         const links = (v.contactLinks||[]).filter(l=>l && l.url).map(l=> ((l.type === 'lainnya' && l.label) ? l.label : (CONTACT[l.type] || 'Kontak')) + ': ' + clip(String(l.url).replace(/^https?:\/\//,''), 48));
